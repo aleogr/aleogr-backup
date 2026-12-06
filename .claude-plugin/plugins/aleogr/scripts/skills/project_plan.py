@@ -141,9 +141,28 @@ WAITING_LINE = ("The services of %s still run the placeholder image until CI dep
                 "new).")
 ROUTE_LINE = ("The route GET /db is not in %s/main.go, which is not the file the tooling "
               "wrote: add the line mux.HandleFunc(\"GET /db\", dbCheck) to its router.")
-NOT_READ_LINE = "The database itself was not read: the shared instance is %s."
-NOT_READ_UNKNOWN_LINE = ("The database itself was not read: the state of the shared instance "
-                         "is not known; /aleogr:platform-plan shows it.")
+NOT_READ_LINE = "The database itself and its grants were not read: the shared instance is %s."
+NOT_READ_UNKNOWN_LINE = ("The database itself and its grants were not read: the state of the "
+                         "shared instance is not known; /aleogr:platform-plan shows it.")
+# Stage 6.2a: what gcp-cloud-sql_database-describe read of the grants, said under the
+# table. These lines change no row, no status, no output and nothing project-apply does:
+# the states and the writes that act on them come with stage 6.2b.
+GRANTS_OPEN_LINE = "The database %s is open to the other projects of the shared instance."
+GRANTS_CANNOT_LINE = "%s cannot use the database %s."
+GRANTS_ATTENTION_LINE = "The database %s needs attention:"
+GRANTS_NOT_READ_LINE = "The grants of the database %s were not read."
+GRANTS_ADMIN_LINE = ("Run /aleogr:platform-plan: the platform's database administrator is "
+                     "not ready.")
+GRANTS_AGAIN_LINE = ("The grants of the database %s were not read: run /aleogr:project-plan "
+                     "again.")
+# The whys of a read that failed because the platform's administrator is not ready; any
+# other is the instance's, and the plan is run again.
+GRANTS_ADMIN_WHYS = ("administrator", "data api", "user")
+# How the skill's lines of the `other` kind end (its GRANTS_DB_OTHER and
+# GRANTS_SCHEMA_OTHER, GRANTS_DB_OWNER, GRANTS_SCHEMA_OWNER, GRANTS_NOBODY): the one place
+# where a line of its answer is recognised, to be relayed as written.
+GRANTS_OTHER_TAILS = ("which this tooling does not give.", "not by cloudsqlsuperuser.",
+                      "not by pg_database_owner.", "not even its owner.")
 START_LINE = ("project-apply starts the shared instance (about twelve minutes); it then runs, "
               "charged by the hour, until the night stop.")
 STARTING_LINE = ("The shared instance is starting: project-apply confirm=yes waits until it "
@@ -3689,6 +3708,46 @@ def instance_state(r):
     return _out(r.database).get("instanceState")
 
 
+def grants_lines(r):
+    """The lines of the grants of the database, under the table (stage 6.2a): only when
+    gcp-cloud-sql_database-describe read them or said why not. Nothing found, or a shape
+    that is not the skill's: no line. The skill's own lines of the `other` kind are
+    relayed as it wrote them (they name the database and a grantee inside the instance,
+    never an answer of Google); every other line is this module's."""
+    if r.database is None or _failed(r.database):
+        return []
+    o = _out(r.database)
+    grants = o.get("grants")
+    if not isinstance(grants, dict):
+        return []
+    database = r.decl.database
+    if grants.get("read") is False:
+        if grants.get("why") in GRANTS_ADMIN_WHYS:
+            return [GRANTS_NOT_READ_LINE % database, GRANTS_ADMIN_LINE]
+        return [GRANTS_AGAIN_LINE % database]
+    if grants.get("read") is not True:
+        return []
+    out = []
+    if grants.get("open") is True:
+        out.append(GRANTS_OPEN_LINE % database)
+    users = o.get("users")
+    names = r.decl.database_names
+    if isinstance(users, list) and len(users) == len(names):
+        for name, user in zip(names, users):
+            held = user.get("grants") if isinstance(user, dict) else None
+            if isinstance(held, dict) and any(held.get(k) is not True
+                                              for k in ("connect", "temporary", "create")):
+                out.append(GRANTS_CANNOT_LINE % (name, database))
+    others = grants.get("others")
+    if isinstance(others, int) and not isinstance(others, bool) and others > 0:
+        out.append(GRANTS_ATTENTION_LINE % database)
+        for line in r.database.get("answer") or []:
+            line = line.strip() if isinstance(line, str) else ""
+            if line.endswith(GRANTS_OTHER_TAILS) and database in line and line not in out:
+                out.append(line)
+    return out
+
+
 def database_output(r, items):
     d = r.decl
     if r.failure or d is None or not d.database_components:
@@ -4495,6 +4554,7 @@ def _lines_under(p):
             out.append(NOT_READ_LINE % state)
         elif database[1] == "as declared" and state == "unknown":
             out.append(NOT_READ_UNKNOWN_LINE)
+        out += grants_lines(r)
         if database[2] == "create":
             if state == "stopped" and components[1] != NEEDS_GO:
                 if START_LINE not in out:  # said once, with a removal's start too

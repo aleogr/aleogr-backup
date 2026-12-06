@@ -1,11 +1,12 @@
 # The instance is stopped (Review Focus 8): the roles and the settings are right, so the row is
-# as declared, with the line that the database itself was not read; the plan is still useful.
+# as declared, with the line that the database itself and its grants were not read; the
+# plan is still useful.
 CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-ab12
 CALLED ^projects get-iam-policy aleogr-shared-ab12
 NOT_CALLED ^sql (databases|users|operations) list
 OUTPUT "item": "services", "state": "as declared", "action": "none" \},\s*$
 OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
-OUTPUT The database itself was not read: the shared instance is stopped\.
+OUTPUT The database itself and its grants were not read: the shared instance is stopped\.
 OUTPUT "database": \{ "name": "demo_dev", "instanceState": "stopped", "start": false, "components": \["web"\] \}
 OUTPUT_NOT charged by the hour
 OUTPUT nothing to do

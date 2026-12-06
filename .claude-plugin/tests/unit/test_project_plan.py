@@ -1153,6 +1153,113 @@ class TestEnvironmentRows(unittest.TestCase):
         self.assertIn(skill.UNKNOWN_LINE, skill.answer_lines(p))
         self.assertNotIn(skill.START_LINE, skill.answer_lines(p))
 
+    # Stage 6.2a: the lines of the grants, under the table. They change no row, no
+    # status and no output.
+
+    HELD = {"connect": True, "temporary": True, "create": True}
+
+    def granted(self, grants, held=None, answer=(), **o):
+        """A plan whose database skill gave `grants`, and `held` for its one user."""
+        r = self.env_reads(with_database=True)
+        user = {"user": True, "client": True, "instanceUser": True}
+        if grants is not None:
+            user["grants"] = held
+        r.database = self.db(grants=grants, users=[user], **o)
+        r.database["answer"] = list(answer)
+        return skill.decide(r)
+
+    def read_grants(self, **over):
+        return dict({"read": True, "why": None, "open": False, "others": 0}, **over)
+
+    def grant_lines(self, p):
+        return [l for l in skill.answer_lines(p) if "demo_dev" in l or "platform-plan" in l]
+
+    def test_the_grants_as_made_or_not_looked_for_say_nothing(self):
+        plain = skill.decide(self.env_reads(with_database=True))
+        for p in (self.granted(None), self.granted(self.read_grants(), self.HELD)):
+            self.assertEqual(skill.answer_lines(p), skill.answer_lines(plain))
+
+    def test_an_open_database_is_said(self):
+        p = self.granted(self.read_grants(open=True), self.HELD)
+        self.assertEqual(self.grant_lines(p), [
+            "The database demo_dev is open to the other projects of the shared instance."])
+
+    def test_a_component_whose_user_lacks_a_grant_cannot_use_the_database(self):
+        for key in ("connect", "temporary", "create"):
+            p = self.granted(self.read_grants(), dict(self.HELD, **{key: False}))
+            self.assertEqual(self.grant_lines(p), ["web cannot use the database demo_dev."])
+        # A user whose grants were not judged says nothing.
+        self.assertEqual(self.grant_lines(self.granted(self.read_grants(), None)), [])
+
+    def test_others_need_attention_and_the_skills_lines_are_relayed_as_written(self):
+        others = [
+            "On the database demo_dev, reporting holds CONNECT, which this tooling does not give.",
+            "On the schema public of demo_dev, reporting holds USAGE, which this tooling does "
+            "not give.",
+            "The database demo_dev is owned by someone, not by cloudsqlsuperuser.",
+            "The schema public of demo_dev is owned by someone, not by pg_database_owner.",
+            "Nobody holds any privilege on the database demo_dev, not even its owner."]
+        answer = (["The shared instance aleogr-shared is running.",
+                   "The database demo_dev exists.",
+                   "Account 1: its user lacks CREATE on the schema public.",
+                   "The database demo_dev is open to the other projects of the shared "
+                   "instance: PUBLIC holds CONNECT on it."] + others
+                  + ["Something of another database, which this tooling does not give."])
+        p = self.granted(self.read_grants(others=5), self.HELD, answer=answer)
+        self.assertEqual(self.grant_lines(p),
+                         ["The database demo_dev needs attention:"] + others)
+        self.assertNotIn(answer[-1], skill.answer_lines(p))  # it names no database of ours
+        # With no `other` counted, nothing of the answer is relayed.
+        p = self.granted(self.read_grants(), self.HELD, answer=answer)
+        self.assertEqual(self.grant_lines(p), [])
+
+    def test_the_grants_not_read_for_the_administrator_name_the_platform_plan(self):
+        for why in ("administrator", "data api", "user"):
+            p = self.granted({"read": False, "why": why, "open": None, "others": None})
+            self.assertEqual(self.grant_lines(p), [
+                "The grants of the database demo_dev were not read.",
+                "Run /aleogr:platform-plan: the platform's database administrator is not "
+                "ready."])
+
+    def test_the_grants_not_read_for_another_reason_ask_for_the_plan_again(self):
+        for why in ("stopped", "database", "refused", "statement", "unreadable", "new"):
+            p = self.granted({"read": False, "why": why, "open": None, "others": None},
+                             answer=["Anything, which this tooling does not give."])
+            self.assertEqual(self.grant_lines(p), [
+                "The grants of the database demo_dev were not read: run "
+                "/aleogr:project-plan again."])
+
+    def test_a_shape_of_grants_that_is_not_the_skills_says_nothing(self):
+        for grants in ("x", [], {"read": "yes"}, {"read": True, "open": "yes", "others": "2"},
+                       {"read": True, "open": 1, "others": True}):
+            self.assertEqual(self.grant_lines(self.granted(grants, "x")), [], grants)
+
+    def test_the_grants_change_no_row_no_status_and_no_output(self):
+        plain = skill.decide(self.env_reads(with_database=True))
+        every = [
+            self.granted(self.read_grants(), self.HELD),
+            self.granted(self.read_grants(open=True, others=2),
+                         {"connect": False, "temporary": False, "create": False},
+                         answer=["On the database demo_dev, x holds CONNECT, which this "
+                                 "tooling does not give."]),
+            self.granted({"read": False, "why": "administrator", "open": None,
+                          "others": None}),
+            self.granted({"read": False, "why": "refused", "open": None, "others": None})]
+        for p in every:
+            self.assertEqual(p.items, plain.items)
+            self.assertEqual(p.outputs, plain.outputs)
+            self.assertEqual((p.status, p.pending), (plain.status, plain.pending))
+            self.assertEqual(skill.answer_lines(p)[-1], skill.answer_lines(plain)[-1])
+        self.assertEqual(self.rows(self.env_reads(with_database=True))["database"],
+                         ("as declared", "none"))
+
+    def test_the_sentence_of_the_instance_not_running_names_the_grants_too(self):
+        self.assertEqual(skill.NOT_READ_LINE % "stopped", "The database itself and its "
+                         "grants were not read: the shared instance is stopped.")
+        self.assertTrue(skill.NOT_READ_UNKNOWN_LINE.startswith(
+            "The database itself and its grants were not read: the state of the shared "
+            "instance "))
+
     def test_secrets(self):
         r = self.env_reads(secrets=res(status="would-update", set=["A", "B"]))
         self.assertEqual(skill.secrets_row(r)[1:], ("missing: A, B", "set"))

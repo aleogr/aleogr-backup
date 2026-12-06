@@ -1,0 +1,32 @@
+# Stage 6.2a: the impersonation of the platform's database administrator is refused: the
+# grants are not read, the plan says so and names /aleogr:platform-plan, and it does not
+# fail. None of gcloud's words, and no address, reaches the answer.
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres
+COUNT 1 ^sql instances execute-sql
+OUTPUT ^The grants of the database demo_dev were not read\.\s*$
+OUTPUT ^Run /aleogr:platform-plan: the platform's database administrator is not ready\.
+OUTPUT_NOT run /aleogr:project-plan again
+OUTPUT_NOT runner@example\.com|PERMISSION_DENIED|Failed to impersonate|authenticated as|sql-admin@
+OUTPUT_NOT "status": "failed"
+OUTPUT_NOT The database demo_dev is open to the other projects of the shared instance\.
+OUTPUT_NOT cannot use the database demo_dev\.
+OUTPUT_NOT The database demo_dev needs attention:
+OUTPUT_NOT which this tooling does not give|not by cloudsqlsuperuser|not by pg_database_owner|not even its owner
+OUTPUT "item": "services", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \}\s*$
+OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \}
+OUTPUT nothing to do
+OUTPUT "status": "unchanged"
+OUTPUT_NOT "(grants|open|others)"
+# Every database scenario of the plan: the instance is never started or changed, nothing is
+# created, the nested blocks are input only, and no e-mail of a component nor the shared
+# project id reaches the result block.
+NOT_CALLED instances patch
+NOT_CALLED ^sql (instances (patch|restart|create|delete)|databases create|users create)
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
+NOT_CALLED ^go 
+OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|database-describe|variables-set|setup|ci-setup)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|\.iam"
+OUTPUT "repositoryDatabaseComponents": \["web"\]
