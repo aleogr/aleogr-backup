@@ -6,3 +6,5 @@ NOT_CALLED (create|add-iam-policy-binding|^scheduler jobs (update|resume|run)|pa
 OUTPUT incomplete: .*provider
 OUTPUT "action": "blocked"
 OUTPUT "status": "failed"
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| not checked, the database switch is blocked \| blocked \|$

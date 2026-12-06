@@ -31,3 +31,5 @@ OUTPUT "status": "created"
 OUTPUT "fixed": true
 OUTPUT_NOT resume=yes was not used
 OUTPUT_NOT ^next:
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

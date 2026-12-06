@@ -1,0 +1,21 @@
+# As platform-plan-admin-ready-stopped, with the Data API of the stopped instance off: the
+# row is the same (the Data API is turned on only by a run that finds the instance
+# running), and the skill's line about the Data API is under the table. Nothing to do.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+NOT_CALLED ^sql (users|operations) list|execute-sql|--impersonate-service-account
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$
+OUTPUT ^The Data API of the shared instance is off: it is turned on by the first run that finds the instance running\.$
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+OUTPUT_NOT was not read
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

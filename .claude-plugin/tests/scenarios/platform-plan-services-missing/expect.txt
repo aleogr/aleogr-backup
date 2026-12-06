@@ -10,3 +10,5 @@ OUTPUT "status": "would-update"
 OUTPUT "projectId": "aleogr-shared-zz99"
 OUTPUT "item": "budget alert"
 OUTPUT not checked, will be checked after the services are enabled
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| not checked, will be checked after the services are enabled \| create \|$

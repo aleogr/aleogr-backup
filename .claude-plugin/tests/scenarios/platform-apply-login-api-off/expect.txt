@@ -19,3 +19,5 @@ OUTPUT_NOT ^[[:space:]*_>-]*[Nn]othing to do[[:space:].*_]*$
 RESULT_NOT console\.cloud\.google\.com
 RESULT_NOT read -r -s -p
 RESULT_NOT 111111111111
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

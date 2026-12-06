@@ -57,6 +57,20 @@ COPIES_READY = res(answer=["The copies bucket of the shared project is as declar
                            "instance aleogr-shared writes a copy in it and reads it back, and "
                            "a copy is kept 30 days."],
                    state="as declared", bucketExists=True, missing=[], differs=[])
+ADMIN_MADE_LINE = ("The platform's database administrator is made: its account, its role to "
+                   "log in and the right of the account that runs this tooling to act as it.")
+ADMIN_NOT_READ_LINE = ("The administrator's database user was not read: the shared instance "
+                       "is stopped.")
+# The administrator as gcp-cloud-sql_admin-setup reads it made, the instance stopped.
+ADMIN_STOPPED = res(answer=[ADMIN_MADE_LINE, ADMIN_NOT_READ_LINE],
+                    state="ready, its database user not read", missing=[], attention=[],
+                    instanceState="stopped", dataApi="on", why=None)
+
+# The same, its database user read (no line of it goes under the table): the default.
+ADMIN_READY = res(answer=["The platform's database administrator is ready: its database user "
+                          "is a member of cloudsqlsuperuser."],
+                  state="ready", missing=[], attention=[], instanceState="running",
+                  dataApi="on", why=None)
 
 
 def answers(**over):
@@ -66,7 +80,8 @@ def answers(**over):
          "gcp_budget-alert-setup": res(compared=True),
          "gcp-cloud-sql_instance-switch-setup": SWITCH_READY,
          "gcp-cloud-sql_instance-describe": STOPPED,
-         "gcp-cloud-sql_copies-setup": COPIES_READY}
+         "gcp-cloud-sql_copies-setup": COPIES_READY,
+         "gcp-cloud-sql_admin-setup": ADMIN_READY}
     a.update(over)
     return a
 
@@ -132,7 +147,8 @@ class TestOrderAndArguments(unittest.TestCase):
                                     "gcp_services-enable", "gcp_budget-alert-setup",
                                     "gcp-cloud-sql_instance-switch-setup",
                                     "gcp-cloud-sql_instance-describe",
-                                    "gcp-cloud-sql_copies-setup"])
+                                    "gcp-cloud-sql_copies-setup",
+                                    "gcp-cloud-sql_admin-setup"])
         self.assertEqual([i for i, _s, _a in p.items], list(skill.ITEMS))
         self.assertEqual(p.status, "unchanged")
         self.assertEqual(skill.last_line(p), "nothing to do")
@@ -223,9 +239,10 @@ class TestItems(unittest.TestCase):
                   alreadyEnabled=SERVICES[:1])
         p, c = plan(**{"gcp_services-enable": svc})
         self.assertNotIn("gcp_budget-alert-setup", names(c))
-        self.assertEqual(names(c)[-3:], ["gcp-cloud-sql_instance-switch-setup",
+        self.assertEqual(names(c)[-4:], ["gcp-cloud-sql_instance-switch-setup",
                                          "gcp-cloud-sql_instance-describe",
-                                         "gcp-cloud-sql_copies-setup"])
+                                         "gcp-cloud-sql_copies-setup",
+                                         "gcp-cloud-sql_admin-setup"])
         r = rows(p)
         self.assertEqual(r["services"], ("missing: billingbudgets.googleapis.com", "update"))
         self.assertEqual(r["budget alert"], (skill.NOT_CHECKED_SERVICES, "create"))
@@ -336,7 +353,7 @@ class TestItems(unittest.TestCase):
         self.assertEqual(skill.last_line(p), "1 item needs changes: /aleogr:platform-apply "
                          "confirm=yes prepares the login as far as a command can.")
         p, _ = plan(**{"gcp_environment-describe": MISSING})
-        self.assertEqual(skill.last_line(p), "8 items need changes: /aleogr:platform-apply "
+        self.assertEqual(skill.last_line(p), "9 items need changes: /aleogr:platform-apply "
                          "confirm=yes creates them and prepares the login and the DNS key as "
                          "far as a command can.")
 
@@ -410,9 +427,10 @@ class TestServicesTheDatabaseNeeds(unittest.TestCase):
     def test_only_the_secret_api_missing_reads_both_rows(self):
         p, c = plan(**{"gcp_services-enable": missing(SECRET_API),
                        "gcp_secret-describe": res(secret="missing")})
-        self.assertEqual(names(c)[-3:], ["gcp-cloud-sql_instance-switch-setup",
+        self.assertEqual(names(c)[-4:], ["gcp-cloud-sql_instance-switch-setup",
                                          "gcp-cloud-sql_instance-describe",
-                                         "gcp-cloud-sql_copies-setup"])
+                                         "gcp-cloud-sql_copies-setup",
+                                         "gcp-cloud-sql_admin-setup"])
         self.assertEqual(rows(p), {
             "shared project": ("ready", "none"),
             "services": ("missing: %s" % SECRET_API, "update"),
@@ -420,6 +438,7 @@ class TestServicesTheDatabaseNeeds(unittest.TestCase):
             "database switch": ("ready", "none"),
             "database instance": ("exists, stopped", "none"),
             "copies": ("as declared", "none"),
+            "database admin": ("ready", "none"),
             "login": ("prepared", "none"),
             "dns": ("not prepared", "prepare")})
         under = skill.lines_under(p)
@@ -616,13 +635,13 @@ class TestDns(unittest.TestCase):
                "key."),
             (dict(secret=not_prepared,
                   **{"gcp-cloud-sql_instance-describe": res(exists=False)}),
-             "3 items need changes: " + start
+             "4 items need changes: " + start
              + "creates them and prepares the DNS key as far as a command can."),
             (dict(zone=res(key="refused"), **{
                 "gcp_login-describe": res(prepared=False),
                 "gcp-cloud-sql_instance-describe": res(exists=False),
                 "gcp_budget-alert-setup": res("would-create")}),
-             "5 items need changes: " + start
+             "6 items need changes: " + start
              + "creates them, prepares the login as far as a command can and shows how to "
                "store a new DNS key."),
         )
@@ -696,6 +715,9 @@ def copies(state, status=None, answer=(), bucket=True, missing=(), pending=()):
                missing=list(missing), differs=[])
 
 
+# The sentence as it was before it served two rows (stage 6.1c-1): word for word.
+ONLY_COPIES_ATTENTION = ("Nothing is to be made by /aleogr:platform-apply: the copies bucket "
+                         "of the shared project needs attention, by hand.")
 ABSENT = copies("missing", bucket=False,
                 missing=["bucket", "roles/storage.objectCreator", "roles/storage.objectViewer"],
                 answer=["The copies bucket of the shared project does not exist."])
@@ -709,8 +731,8 @@ class TestCopies(unittest.TestCase):
 
     def test_read_last_once_the_instance_exists_with_its_arguments(self):
         p, c = plan()
-        self.assertEqual(names(c)[-2:], ["gcp-cloud-sql_instance-describe",
-                                         "gcp-cloud-sql_copies-setup"])
+        self.assertEqual(names(c)[-3:-1], ["gcp-cloud-sql_instance-describe",
+                                           "gcp-cloud-sql_copies-setup"])
         call = [x for x in c.calls if x[1] == "gcp-cloud-sql_copies-setup"][0]
         self.assertEqual(call[0], "aleogr-db-gcp-cloud-sql")
         self.assertEqual(call[2], {"sharedProjectId": PID, "instance": "aleogr-shared",
@@ -749,9 +771,9 @@ class TestCopies(unittest.TestCase):
         under = skill.lines_under(p)
         self.assertIn(ATTENTION, under)
         self.assertNotIn(skill.COPIES_LINE, under)
-        self.assertEqual(skill.last_line(p), skill.ONLY_COPIES_ATTENTION)
+        self.assertEqual(skill.last_line(p), ONLY_COPIES_ATTENTION)
         self.assertNotIn("platform-apply confirm=yes", skill.last_line(p))
-        self.assertEqual(skill.copies_pending(p.reads),
+        self.assertEqual(skill.attention_pending(p.reads, "copies"),
                          [{"item": "copies", "reason": "needs attention",
                            "how": ATTENTION_HOW}])
         # Not counted among what platform-apply makes.
@@ -876,6 +898,226 @@ class TestSuites(unittest.TestCase):
         self.assertEqual(logs, {"aleogr-cloud-gcp": ["--suite"],
                                 "aleogr-db-gcp-cloud-sql": ["--suite"]})
         self.assertEqual(ran, [])
+
+
+def admin(state, status=None, answer=(), missing=(), attention=(), instance="stopped",
+          data_api="on", why=None, pending=()):
+    """A result of gcp-cloud-sql_admin-setup in mode=plan, as that skill gives it."""
+    st = status or {"ready": "unchanged", "ready, its database user not read": "unchanged",
+                    "missing": "would-update", "incomplete": "would-update",
+                    "needs attention": "blocked"}[state]
+    return res(st, answer=answer, pending=pending, state=state, missing=list(missing),
+               attention=list(attention), instanceState=instance, dataApi=data_api, why=why)
+
+
+ADMIN = "gcp-cloud-sql_admin-setup"
+DATA_API_OFF = ("The Data API of the shared instance is off: it is turned on by the first run "
+                "that finds the instance running.")
+NOT_READ_YET = ("The administrator's database user was not read yet: a new permission takes a "
+                "minute or two to work at Google. /aleogr:platform-plan reads it again.")
+ADMIN_ABSENT = admin("missing", missing=["account", "role", "impersonation"],
+                     answer=["The platform's database administrator does not exist.",
+                             "The shared instance is stopped: the administrator's database "
+                             "user is made by the first run that finds it running.",
+                             "A run with mode=apply would make its account, with no key."])
+HAS_KEY = ("The platform's database administrator has a key, which this tooling never makes. "
+           "Nothing was changed.")
+OTHER_ROLE = ("The platform's database administrator holds on the shared project a role this "
+              "tooling does not give it, or its role to log in under a condition. Nothing was "
+              "changed.")
+ADMIN_HOW = "look at the platform's database administrator in the IAM pages"
+ADMIN_NEEDS = admin("needs attention", attention=["a key", "another role"],
+                    answer=[HAS_KEY, OTHER_ROLE],
+                    pending=[{"item": "database admin", "reason": "needs attention",
+                              "how": ADMIN_HOW}])
+ONLY_ADMIN_ATTENTION = ("Nothing is to be made by /aleogr:platform-apply: the platform's "
+                        "database administrator needs attention, by hand.")
+ONLY_BOTH_ATTENTION = ("Nothing is to be made by /aleogr:platform-apply: the copies bucket of "
+                       "the shared project and the platform's database administrator need "
+                       "attention, by hand.")
+
+
+class TestAdmin(unittest.TestCase):
+    """Stage 6.2a: the row `database admin`, after the copies', read by
+    gcp-cloud-sql_admin-setup (plan) once the instance exists."""
+
+    def test_the_items_in_order(self):
+        self.assertEqual(skill.ITEMS, ("shared project", "services", "budget alert",
+                                       "database switch", "database instance", "copies",
+                                       "database admin", "login", "dns"))
+        p, _ = plan()
+        self.assertEqual([x[0] for x in p.items], list(skill.ITEMS))
+        self.assertEqual([x["item"] for x in p.outputs["items"]], list(skill.ITEMS))
+
+    def test_read_right_after_the_copies_with_its_arguments(self):
+        p, c = plan()
+        self.assertEqual(names(c)[-2:], ["gcp-cloud-sql_copies-setup", ADMIN])
+        call = c.calls[-1]
+        self.assertEqual(call[0], "aleogr-db-gcp-cloud-sql")
+        self.assertEqual(call[2], {"sharedProjectId": PID, "instance": "aleogr-shared",
+                                   "mode": "plan"})
+        self.assertEqual(rows(p)["database admin"], ("ready", "none"))
+        self.assertEqual((p.status, skill.last_line(p)), ("unchanged", "nothing to do"))
+        self.assertEqual(skill.lines_under(p), [])
+
+    def test_ready_its_user_not_read(self):
+        p, _ = plan(**{ADMIN: ADMIN_STOPPED})
+        self.assertEqual(rows(p)["database admin"],
+                         ("ready, its database user not read", "none"))
+        self.assertEqual((p.status, skill.last_line(p)), ("unchanged", "nothing to do"))
+        # The skill's own line, as it wrote it; its other line is not relayed.
+        self.assertEqual(skill.lines_under(p), [ADMIN_NOT_READ_LINE])
+
+    def test_the_lines_relayed_are_the_skills_own(self):
+        for line in (DATA_API_OFF, NOT_READ_YET, ADMIN_NOT_READ_LINE,
+                     "The administrator's database user was not read: the shared instance "
+                     "did not answer the read."):
+            with self.subTest(line=line):
+                r = admin("ready, its database user not read", answer=[ADMIN_MADE_LINE, line],
+                          data_api="off" if line == DATA_API_OFF else "on")
+                p, _ = plan(**{ADMIN: r})
+                self.assertEqual(skill.lines_under(p), [line])
+                self.assertEqual(rows(p)["database admin"][1], "none")
+
+    def test_the_data_api_off_is_said_for_a_missing_administrator_too(self):
+        r = admin("missing", missing=["account", "role", "impersonation"], data_api="off",
+                  answer=["The platform's database administrator does not exist.",
+                          DATA_API_OFF,
+                          "A run with mode=apply would make its account, with no key."])
+        p, _ = plan(**{ADMIN: r})
+        self.assertEqual(skill.lines_under(p), [DATA_API_OFF])
+
+    def test_missing(self):
+        p, _ = plan(**{ADMIN: ADMIN_ABSENT})
+        self.assertEqual(rows(p)["database admin"], ("missing", "create"))
+        self.assertEqual(p.status, "would-update")
+        self.assertEqual(skill.lines_under(p), [])  # no cost line, no line of its own
+        self.assertEqual(skill.last_line(p), "1 item needs changes: /aleogr:platform-apply "
+                         "confirm=yes creates it.")
+
+    def test_incomplete_names_its_pieces(self):
+        r = admin("incomplete", missing=["impersonation", "data api", "user"],
+                  instance="running", data_api="off",
+                  answer=["The platform's database administrator is incomplete: it lacks x."])
+        p, _ = plan(**{ADMIN: r})
+        self.assertEqual(rows(p)["database admin"],
+                         ("incomplete: impersonation, data api, user", "update"))
+        self.assertEqual(p.status, "would-update")
+        self.assertEqual(skill.last_line(p), "1 item needs changes: /aleogr:platform-apply "
+                         "confirm=yes creates it.")
+
+    def test_needs_attention_is_never_made(self):
+        p, _ = plan(**{ADMIN: ADMIN_NEEDS})
+        self.assertEqual(rows(p)["database admin"], ("needs attention", "fix by hand"))
+        self.assertIsNone(p.failure)
+        self.assertEqual(p.status, "would-update")
+        self.assertEqual(p.reads.attention, ("database admin",))
+        # Every line of the skill, as it wrote them.
+        self.assertEqual(skill.lines_under(p), [HAS_KEY, OTHER_ROLE])
+        self.assertEqual(skill.last_line(p), ONLY_ADMIN_ATTENTION)
+        self.assertNotIn("confirm=yes", skill.last_line(p))
+        self.assertEqual(skill.attention_pending(p.reads, "database admin"),
+                         [{"item": "database admin", "reason": "needs attention",
+                           "how": ADMIN_HOW}])
+        # Its own `how` when the skill gave none.
+        bare = admin("needs attention", attention=["a key"], answer=[HAS_KEY])
+        p, _ = plan(**{ADMIN: bare})
+        self.assertEqual(skill.attention_pending(p.reads, "database admin"),
+                         [{"item": "database admin", "reason": "needs attention",
+                           "how": skill.ATTENTION_HOW["database admin"]}])
+        # Not counted among what platform-apply makes.
+        p, _ = plan(**{ADMIN: ADMIN_NEEDS, "gcp_budget-alert-setup": res("would-create")})
+        self.assertEqual(skill.last_line(p), "1 item needs changes: /aleogr:platform-apply "
+                         "confirm=yes creates it.")
+        self.assertIn(HAS_KEY, skill.lines_under(p))
+
+    def test_one_sentence_serves_both_rows(self):
+        self.assertEqual(skill.only_attention(("copies",)), ONLY_COPIES_ATTENTION)
+        self.assertEqual(skill.only_attention(("database admin",)), ONLY_ADMIN_ATTENTION)
+        p, c = plan(**{"gcp-cloud-sql_copies-setup": NEEDS, ADMIN: ADMIN_NEEDS})
+        # A copies bucket that needs attention does not hold the administrator's read.
+        self.assertEqual(names(c)[-1], ADMIN)
+        self.assertEqual(p.reads.attention, ("copies", "database admin"))
+        self.assertEqual(skill.last_line(p), ONLY_BOTH_ATTENTION)
+        self.assertEqual(skill.lines_under(p), [ATTENTION, HAS_KEY, OTHER_ROLE])
+        # One needs attention, the other is to be made: only the other is counted.
+        p, _ = plan(**{"gcp-cloud-sql_copies-setup": NEEDS, ADMIN: ADMIN_ABSENT})
+        self.assertEqual(rows(p)["database admin"], ("missing", "create"))
+        self.assertEqual(skill.last_line(p), "1 item needs changes: /aleogr:platform-apply "
+                         "confirm=yes creates it.")
+        p, _ = plan(**{"gcp-cloud-sql_copies-setup": ABSENT, ADMIN: ADMIN_NEEDS})
+        self.assertEqual(rows(p)["copies"], ("missing", "create"))
+        self.assertEqual(skill.last_line(p), "1 item needs changes: /aleogr:platform-apply "
+                         "confirm=yes creates it.")
+        # With a stored key that could not be checked: still nothing to make.
+        p, _ = plan(**{ADMIN: ADMIN_NEEDS,
+                       "cloudflare_zone-describe": res("failed", answer=["x"])})
+        self.assertEqual(skill.last_line(p), ONLY_ADMIN_ATTENTION)
+
+    def test_a_failed_read_stops_the_plan(self):
+        failed = res("failed", answer=["The platform's database administrator could not be "
+                                       "read; nothing was changed."], state=None)
+        odd = (failed, res("would-create"), res("pending"), res("blocked", state="ready"),
+               res("unchanged", state="missing"), res("would-update", state="ready"),
+               res("unchanged", state="something else"), res("unchanged"), "text", None)
+        for result in odd:
+            with self.subTest(result=result):
+                p, _ = plan(**{ADMIN: result})
+                self.assertEqual(p.status, "failed")
+                self.assertEqual(p.failure.item, "database admin")
+                self.assertEqual(rows(p)["database admin"], ("unknown", "blocked"))
+                self.assertEqual(rows(p)["copies"], ("as declared", "none"))
+                self.assertEqual(p.pending[0]["item"], "database admin")
+                self.assertEqual([x[0] for x in p.items[-3:]],
+                                 ["database admin", "login", "dns"])
+        p, _ = plan(**{ADMIN: failed})
+        self.assertEqual(skill.answer_lines(p)[-1],
+                         "The item database admin is blocked: The platform's database "
+                         "administrator could not be read; nothing was changed, then run "
+                         "/aleogr:platform-plan again.")
+
+    def test_not_read_when_the_copies_read_failed(self):
+        failed = res("failed", answer=["It could not be read."], state=None)
+        p, c = plan(**{"gcp-cloud-sql_copies-setup": failed})
+        self.assertNotIn(ADMIN, names(c))
+        self.assertEqual(rows(p)["database admin"], ("not checked", "blocked"))
+
+    def test_not_read_while_the_instance_is_not_there(self):
+        p, c = plan(**{"gcp-cloud-sql_instance-describe": res(exists=False)})
+        self.assertNotIn(ADMIN, names(c))
+        self.assertEqual(rows(p)["database admin"], (skill.NOT_CHECKED_INSTANCE, "create"))
+        p, c = plan(**{"gcp_environment-describe": MISSING})
+        self.assertEqual(rows(p)["database admin"], (skill.NOT_CHECKED_PROJECT, "create"))
+        p, c = plan(**{"gcp_services-enable": missing("sqladmin.googleapis.com")})
+        self.assertNotIn(ADMIN, names(c))
+        self.assertEqual(rows(p)["database admin"], (skill.NOT_CHECKED_SERVICES, "create"))
+        how = {"item": "provider", "reason": "manual", "how": "fix the provider by hand"}
+        sw = res("pending", answer=["x"], pending=[how], ready=False, missing=["provider"])
+        p, c = plan(**{"gcp-cloud-sql_instance-switch-setup": sw})
+        self.assertEqual(rows(p)["database admin"], (skill.NOT_CHECKED_SWITCH, "blocked"))
+        failed = res("failed", answer=["It could not be read."])
+        p, c = plan(**{"gcp-cloud-sql_instance-describe": failed})
+        self.assertEqual(rows(p)["database admin"], ("not checked", "blocked"))
+        # The two rows wait together, word for word.
+        for kw in ({"gcp-cloud-sql_instance-describe": res(exists=False)},
+                   {"gcp_environment-describe": MISSING},
+                   {"gcp_services-enable": missing("sqladmin.googleapis.com")},
+                   {"gcp-cloud-sql_instance-switch-setup": sw},
+                   {"gcp-cloud-sql_instance-describe": failed}):
+            p, _ = plan(**kw)
+            self.assertEqual(rows(p)["database admin"], rows(p)["copies"])
+
+    def test_nothing_of_google_or_of_an_account_is_relayed(self):
+        # Whatever the skill's other lines hold, only its lines of the three kinds go
+        # under the table; a failed read's first line is the skill's own sentence.
+        planted = "ERROR: (gcloud) owner@example.com aleogr-shared-ab12 PERMISSION_DENIED"
+        r = admin("ready, its database user not read",
+                  answer=[planted, ADMIN_MADE_LINE, ADMIN_NOT_READ_LINE, planted])
+        p, _ = plan(**{ADMIN: r})
+        self.assertNotIn("owner@example.com", "\n".join(skill.answer_lines(p)))
+        r = admin("missing", missing=["account"], answer=[planted])
+        p, _ = plan(**{ADMIN: r})
+        self.assertNotIn("owner@example.com", "\n".join(skill.answer_lines(p)))
 
 
 if __name__ == "__main__":

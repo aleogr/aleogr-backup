@@ -1,0 +1,27 @@
+# The administrator made and the instance stopped, its Data API on: its three pieces are
+# there and its database user is not read, because nothing starts the instance. The row
+# says so with action none, the skill's own line is under the table, and the plan has
+# nothing to do.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+CALLED ^iam service-accounts keys list --iam-account=aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --managed-by=user --project=aleogr-shared-zz99 --format=json$
+CALLED ^projects get-iam-policy aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts get-iam-policy aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+NOT_CALLED ^sql (users|operations) list|execute-sql|--impersonate-service-account
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$
+OUTPUT "item": "database admin", "state": "ready, its database user not read", "action": "none"
+OUTPUT ^The administrator's database user was not read: the shared instance is stopped\.$
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+OUTPUT_NOT Data API
+OUTPUT_NOT The platform's database administrator is made
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

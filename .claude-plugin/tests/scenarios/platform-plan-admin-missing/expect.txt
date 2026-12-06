@@ -1,0 +1,28 @@
+# Everything of the platform exists but its database administrator (stage 6.2a): step 9,
+# right after the copies, reads it with gcp-cloud-sql_admin-setup in mode=plan. Its account
+# is absent, so nothing else of it is read; the row `database admin`, after `copies`, is
+# missing / create, counted as one item to make, with no cost line. The instance is
+# stopped and is not started. No account and no text of Google is in the answer (the
+# fixture's error names an address).
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+NOT_CALLED ^iam service-accounts (keys list|get-iam-policy aleogr-shared-sql-admin)
+NOT_CALLED ^projects get-iam-policy aleogr-shared-zz99 --format=json
+NOT_CALLED ^sql (users|operations) list|execute-sql|--impersonate-service-account
+OUTPUT ^\| copies \| as declared \| none \|$
+OUTPUT ^\| database admin \| missing \| create \|$
+OUTPUT "item": "database admin", "state": "missing", "action": "create"
+OUTPUT ^1 item needs changes: /aleogr:platform-apply confirm=yes creates it\.$
+OUTPUT "status": "would-update"
+OUTPUT_NOT ^Cost:
+OUTPUT_NOT mode=apply
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

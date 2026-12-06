@@ -13,3 +13,5 @@ OUTPUT "mode": "apply"
 OUTPUT "status": "updated"
 OUTPUT "projectId": "aleogr-shared-zz99"
 OUTPUT [Nn]othing to do
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

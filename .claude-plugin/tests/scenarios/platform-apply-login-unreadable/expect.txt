@@ -13,3 +13,5 @@ OUTPUT [Nn]othing to do
 OUTPUT_NOT console\.cloud\.google\.com/auth
 OUTPUT_NOT read -r -s -p
 OUTPUT_NOT apps\.googleusercontent\.com
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

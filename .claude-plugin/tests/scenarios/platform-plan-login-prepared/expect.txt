@@ -12,3 +12,5 @@ RESULT_NOT 111111111111
 # The row itself, as the table or the block writes it, and no list of what is left.
 OUTPUT (\| *login *\| *prepared *\| *none *\||"item": "login", "state": "prepared", "action": "none")
 OUTPUT_NOT console\.cloud\.google\.com/auth
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

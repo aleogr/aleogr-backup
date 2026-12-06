@@ -9,3 +9,5 @@ OUTPUT "status": "would-update"
 OUTPUT_NOT "status": "failed"
 OUTPUT_NOT PERMISSION_DENIED
 OUTPUT_NOT getSettings
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

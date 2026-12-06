@@ -1,0 +1,24 @@
+# The administrator has a key, which this tooling never makes: it needs attention. The row
+# is needs attention / fix by hand, the skill's own line is under the table, and the row is
+# not counted among what platform-apply makes: the last line never sends the owner to it.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+NOT_CALLED execute-sql|--impersonate-service-account
+OUTPUT ^\| database admin \| needs attention \| fix by hand \|$
+OUTPUT "item": "database admin", "state": "needs attention", "action": "fix by hand"
+OUTPUT ^The platform's database administrator has a key, which this tooling never makes\. Nothing was changed\.$
+OUTPUT ^Nothing is to be made by /aleogr:platform-apply: the platform's database administrator needs attention, by hand\.$
+OUTPUT "status": "would-update"
+OUTPUT_NOT confirm=yes
+OUTPUT_NOT items? needs? changes
+OUTPUT_NOT 0123456789abcdef
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

@@ -7,3 +7,5 @@ OUTPUT "action": "platform-apply"
 OUTPUT "status": "pending"
 OUTPUT "projectId": "aleogr-shared-zz99"
 OUTPUT billing projects link aleogr-shared-zz99 --billing-account=0X0X0X-0X0X0X-0X0X0X
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| not checked, will be checked after the project exists \| create \|$

@@ -1,0 +1,23 @@
+# The administrator has a key and the copies bucket is missing: the administrator that
+# needs attention does not hold the other steps. The bucket is made, the administrator is
+# left as it is (its skill is never run in mode=apply), and the run ends pending with the
+# administrator's own item.
+CALLED ^storage buckets create gs://aleogr-shared-zz99-aleogr-copies
+COUNT 2 ^storage buckets add-iam-policy-binding
+OUTPUT ^gcp-cloud-sql_copies-setup: updated$
+OUTPUT ^\| copies \| as declared \| none \|$
+OUTPUT ^\| database admin \| needs attention \| fix by hand \|$
+OUTPUT ^The platform's database administrator has a key, which this tooling never makes\. Nothing was changed\.$
+OUTPUT "item": "database admin", "reason": "needs attention"
+OUTPUT "status": "pending"
+OUTPUT_NOT ^gcp-cloud-sql_admin-setup:
+OUTPUT_NOT 0123456789abcdef
+NOT_CALLED execute-sql|--impersonate-service-account
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT aleogr-shared-sql-admin|owner@|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

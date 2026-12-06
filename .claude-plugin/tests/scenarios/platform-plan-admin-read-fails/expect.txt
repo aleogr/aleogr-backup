@@ -1,0 +1,25 @@
+# The read of the administrator's account is refused (not an absence): the plan ends
+# failed on the item database admin, with the skill's own sentence. Google's text, which
+# names the address of who ran the command, is in no line. The rows read before it stay.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+NOT_CALLED ^iam service-accounts (keys list|get-iam-policy aleogr-shared-sql-admin)
+NOT_CALLED execute-sql|--impersonate-service-account
+OUTPUT ^\| copies \| as declared \| none \|$
+OUTPUT ^\| database admin \| unknown \| blocked \|$
+OUTPUT ^The platform's database administrator could not be read; nothing was changed\. Check that the active gcloud account may read the service accounts of the shared project\.$
+OUTPUT ^The item database admin is blocked: .*then run /aleogr:platform-plan again\.$
+OUTPUT "item": "database admin", "reason": "manual"
+OUTPUT "status": "failed"
+OUTPUT ^\| login \| prepared \| none \|$
+OUTPUT_NOT denied|iam\.serviceAccounts\.get
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

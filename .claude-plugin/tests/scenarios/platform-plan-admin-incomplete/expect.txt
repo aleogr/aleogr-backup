@@ -1,0 +1,21 @@
+# The administrator's account exists with neither its role to log in nor the right of the
+# account that runs the tooling to act as it; the instance is stopped. The row names the
+# pieces, in order, with action update; it is one item to make.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+NOT_CALLED ^sql (users|operations) list|execute-sql|--impersonate-service-account
+OUTPUT ^\| database admin \| incomplete: role, impersonation \| update \|$
+OUTPUT "item": "database admin", "state": "incomplete: role, impersonation", "action": "update"
+OUTPUT ^1 item needs changes: /aleogr:platform-apply confirm=yes creates it\.$
+OUTPUT "status": "would-update"
+OUTPUT_NOT ^Cost:
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

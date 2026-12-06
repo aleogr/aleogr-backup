@@ -21,3 +21,5 @@ OUTPUT "status": "updated"
 OUTPUT_NOT ^Cost:
 OUTPUT_NOT aleogr-copies
 OUTPUT_NOT gcp-sa-cloud-sql
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

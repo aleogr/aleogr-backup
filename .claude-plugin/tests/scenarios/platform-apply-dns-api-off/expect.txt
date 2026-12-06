@@ -3,8 +3,9 @@
 # secret, and ends pending with the section DNS.
 # Nothing of the database is touched: the switch and the instance do not need that API,
 # so the plan reads them as they are (ready; exists, stopped), their two skills are not
-# invoked (each plan reads the instance twice, once for the instance's row and once for
-# the copies bucket's: a create would read it a fifth time), and no cost line is printed.
+# invoked (each plan reads the instance three times, once for the instance's row, once for
+# the copies bucket's and once for the database administrator's: a create would read it a
+# seventh time), and no cost line is printed.
 OUTPUT_NOT ^gcp-cloud-sql_instance-switch-setup:
 OUTPUT_NOT ^gcp-cloud-sql_instance-create:
 OUTPUT_NOT ^gcp_budget-alert-setup:
@@ -13,8 +14,8 @@ OUTPUT_NOT fixed cost
 OUTPUT_NOT not checked
 OUTPUT ^\| database switch \| ready \| none \|$
 OUTPUT ^\| database instance \| exists, stopped \| none \|$
-COUNT 4 ^sql instances describe
-AT_MOST 4 ^sql instances describe
+COUNT 6 ^sql instances describe
+AT_MOST 6 ^sql instances describe
 AT_MOST 2 ^iam roles describe
 NOT_CALLED ^sql operations
 NOT_CALLED ^sql instances (create|patch)
@@ -61,3 +62,5 @@ OUTPUT_NOT 0123456789abcdef
 NOT_CALLED ^secrets versions (add|destroy|disable|enable)
 NOT_CALLED ^secrets (delete|update|set-iam-policy|add-iam-policy-binding)
 NOT_CALLED ^curl .*--request (POST|PUT|PATCH|DELETE)
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$
