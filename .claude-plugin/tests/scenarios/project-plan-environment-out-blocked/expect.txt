@@ -8,7 +8,7 @@ CALLED ^storage buckets list --project=aleogr-dev-demo-ab12 --format=json$
 ORDER ^storage buckets list --project=aleogr-dev-demo-ab12 >> ^iam workload-identity-pools list
 OUTPUT ^\| environment dev \| taken out \| remove \|$
 OUTPUT ^This plan removes the environment dev: its addresses \(demo-api-dev\.aleogr\.dev, demo-dev\.aleogr\.dev\), the database access of web and the CI secrets of the repository: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
-OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=demo_dev\.$
+OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
 OUTPUT ^The GCP project aleogr-dev-demo-ab12 is not removed and needs attention:$
 OUTPUT ^The GCP project holds the bucket demo-uploads, which the tooling did not make\.$
 OUTPUT "removes": \["env:dev", "demo_dev"\]

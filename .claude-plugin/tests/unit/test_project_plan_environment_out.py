@@ -266,7 +266,7 @@ class TestTheRemoval(Out):
             "with every service, account and image in it: project-apply runs it only "
             "with confirmRemove=env:dev,demo_dev." % (TENANT, OLD, PID),
             "This plan removes the database demo_dev, after a copy kept 30 days: "
-            "project-apply runs it only with confirmRemove=demo_dev.", THIRTY])
+            "project-apply runs it only with confirmRemove=env:dev,demo_dev.", THIRTY])
         self.assertEqual(p.outputs["removes"], ["env:dev", "demo_dev"])
         self.assertEqual(p.outputs["removal"], {
             "pieces": {}, "database": "demo_dev", "start": False,
@@ -296,7 +296,7 @@ class TestTheRemoval(Out):
             "GCP project %s, with every service, account and image in it: project-apply "
             "runs it only with confirmRemove=env:dev,demo_dev." % PID,
             "This plan removes the database demo_dev if it exists, after a copy kept 30 "
-            "days: project-apply runs it only with confirmRemove=demo_dev.",
+            "days: project-apply runs it only with confirmRemove=env:dev,demo_dev.",
             skill.START_LINE, THIRTY])
         self.assertEqual(p.outputs["removal"]["start"], True)
         self.assertEqual(p.outputs["removal"]["environment"]["pieces"],
@@ -364,7 +364,7 @@ class TestTheEvidence(Out):
             "GCP project %s, with every service, account and image in it: project-apply "
             "runs it only with confirmRemove=env:dev,demo_dev." % PID,
             "This plan removes the database demo_dev if it exists, after a copy kept 30 "
-            "days: project-apply runs it only with confirmRemove=demo_dev.",
+            "days: project-apply runs it only with confirmRemove=env:dev,demo_dev.",
             skill.START_LINE, THIRTY])
         self.assertEqual(len(self.calls(c, "gcp-cloud-sql_database-remove")), 1)
 

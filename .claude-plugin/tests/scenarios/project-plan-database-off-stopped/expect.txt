@@ -8,9 +8,9 @@ CALLED ^projects get-iam-policy aleogr-shared-ab12 --format=json$
 CALLED ^storage buckets get-iam-policy gs://aleogr-shared-ab12-aleogr-copies --format=json$
 NOT_CALLED ^sql (users|databases) list
 OUTPUT ^\| removals \| the database access of web, the database demo_dev \| remove \|$
-OUTPUT ^This plan removes the database access of web \(its roles, its database user if it exists\): project-apply runs it only with confirmRemove=web\.$
+OUTPUT ^This plan removes the database access of web \(its roles, its database user if it exists\): project-apply runs it only with confirmRemove=web,demo_dev\.$
 OUTPUT ^Its service keeps its database settings\.$
-OUTPUT ^This plan removes the database demo_dev if it exists, after a copy kept 30 days: project-apply runs it only with confirmRemove=demo_dev\.$
+OUTPUT ^This plan removes the database demo_dev if it exists, after a copy kept 30 days: project-apply runs it only with confirmRemove=web,demo_dev\.$
 OUTPUT ^project-apply starts the shared instance \(about twelve minutes\); it then runs, charged by the hour, until the night stop\.$
 OUTPUT "removes": \["web", "demo_dev"\]
 OUTPUT "removal": \{ "pieces": \{ "web": \["roles", "user"\] \}, "database": "demo_dev", "start": true \}

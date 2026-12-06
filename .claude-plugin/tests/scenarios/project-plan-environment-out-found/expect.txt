@@ -34,7 +34,7 @@ NOT_CALLED ^iam workload-identity-pools (describe|providers describe)
 NOT_CALLED ^iap settings get
 OUTPUT ^\| environment dev \| taken out \| remove \|$
 OUTPUT ^This plan removes the environment dev: its addresses \(demo-api-dev\.aleogr\.dev, demo-dev\.aleogr\.dev\), the database access of web, the CI secrets of the repository and the GCP project aleogr-dev-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
-OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=demo_dev\.$
+OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
 OUTPUT ^Google keeps a deleted GCP project for 30 days\.$
 OUTPUT ^1 item has an action other than none: project-apply makes it\.$
 OUTPUT "removes": \["env:dev", "demo_dev"\]

@@ -7,7 +7,7 @@
 CALLED ^projects get-iam-policy aleogr-shared-ab12 --format=json$
 OUTPUT ^\| environment dev \| taken out \| remove \|$
 OUTPUT ^This plan removes the environment dev: its addresses \(demo-api-dev\.aleogr\.dev, demo-dev\.aleogr\.dev\) and the CI secrets of the repository: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
-OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=demo_dev\.$
+OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
 OUTPUT ^The GCP project stays until the roles of its accounts on the shared platform are removed\.$
 OUTPUT "project": "kept"
 OUTPUT "pieces": \{\}, "secrets"

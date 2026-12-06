@@ -5,8 +5,8 @@
 # the run ends pending, with the plan's lines (the start's cost among them), the sentence
 # that nothing was removed and the exact command, the database's name in it.
 # A model scenario of stage 6.1c-1 (a database's removal waiting for its confirmation).
-OUTPUT ^This plan removes the component old \(its service, its roles, its database user if it exists, its account, its images\): project-apply runs it only with confirmRemove=old\.$
-OUTPUT ^This plan removes the database demo_dev if it exists, after a copy kept 30 days: project-apply runs it only with confirmRemove=demo_dev\.$
+OUTPUT ^This plan removes the component old \(its service, its roles, its database user if it exists, its account, its images\): project-apply runs it only with confirmRemove=old,demo_dev\.$
+OUTPUT ^This plan removes the database demo_dev if it exists, after a copy kept 30 days: project-apply runs it only with confirmRemove=old,demo_dev\.$
 OUTPUT ^project-apply starts the shared instance \(about twelve minutes\); it then runs, charged by the hour, until the night stop\.$
 OUTPUT ^Nothing was removed: removing the component old and the database demo_dev waits for its confirmation\.$
 OUTPUT ^/aleogr:project-apply confirmRemove=old,demo_dev$

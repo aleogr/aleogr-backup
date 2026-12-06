@@ -201,7 +201,8 @@ REMOVE_RECORDS = "the %s records %s in the DNS zone of %s"
 REMOVE_LINE = "To remove %s: %s."
 NOTHING_REMOVED_LINE = "The owner removes these by hand: the tooling does not remove what it did not make."
 # What is no longer declared and is the tooling's (stage 6.1a): an action of the plan,
-# under a confirmation of its own that names the hosts.
+# under a confirmation of its own. Every line that ends `only with confirmRemove=…` names
+# the whole confirmation, all the plan removes: project-apply accepts no part of it.
 REMOVES_LINE = ("This plan removes %s: project-apply runs it only with confirmRemove=%s.")
 # A host one of whose pieces was not read: nothing of it is removed, so a mapping is
 # never removed while its record is unknown. The reason follows, as the list gives it.
@@ -2946,12 +2947,13 @@ def environment_out_lines(r):
             parts.append(SECRETS_PART)
         if e["project"] == REMOVABLE:
             parts.append(PROJECT_PART % r.project_id)
+        confirmation = ",".join(names)
         out.append(ENVIRONMENT_REMOVES_LINE % (_and(parts) + ": " if parts else "",
-                                               ",".join(names)))
+                                               confirmation))
         database = database_removed(r)
         if database:
             out.append((DATABASE_REMOVES_IF_LINE if database_unsure(r)
-                        else DATABASE_REMOVES_LINE) % (database, database))
+                        else DATABASE_REMOVES_LINE) % (database, confirmation))
         if removal_start(r):
             out.append(START_LINE)
         if e["project"] == REMOVABLE:
@@ -3865,20 +3867,22 @@ def removes_lines(r):
     the stopped instance; then what stays, and why."""
     components, hosts = removed_components(r), removes(r)
     pieces = leftover_pieces(r)
+    confirmation = ",".join(removal_entries(r))
     out = []
     if components or hosts:
         what = ["the component %s (%s)" % (n, _pieces_text(r, n, pieces[n]))
                 for n in components]
         if hosts:
             what.append(addresses_text(hosts))
-        out.append(REMOVES_LINE % (_and(what), ",".join(components + hosts)))
+        out.append(REMOVES_LINE % (_and(what), confirmation))
     for n in access_removed(r):
-        out.append(ACCESS_REMOVES_LINE % (n, _pieces_text(r, n, pieces[n]), n))
+        out.append(ACCESS_REMOVES_LINE % (n, _pieces_text(r, n, pieces[n]),
+                                          confirmation))
         out.append(SETTINGS_KEPT_LINE)
     database = database_removed(r)
     if database:
         out.append((DATABASE_REMOVES_IF_LINE if database_unsure(r) else DATABASE_REMOVES_LINE)
-                   % (database, database))
+                   % (database, confirmation))
     if removal_start(r):
         out.append(START_LINE)
     return out + leftover_lines(r)

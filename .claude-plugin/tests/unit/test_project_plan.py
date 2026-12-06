@@ -3223,10 +3223,11 @@ class TestLeftovers(Base):
         self.assertEqual(p.items[-1], ("removals", "the database access of web, the "
                                        "database demo_dev", "remove"))
         self.assertEqual(self.under(p), [
-            self.WEB_OFF % " if it exists",
+            # Each line names the whole confirmation: project-apply accepts no part of it.
+            (self.WEB_OFF % " if it exists").replace("=web.", "=web,demo_dev."),
             self.KEEPS,
             "This plan removes the database demo_dev if it exists, after a copy kept 30 "
-            "days: project-apply runs it only with confirmRemove=demo_dev.",
+            "days: project-apply runs it only with confirmRemove=web,demo_dev.",
             skill.START_LINE])
         self.assertEqual(p.outputs["removes"], ["web", "demo_dev"])
         self.assertEqual(p.outputs["removal"], {"pieces": {"web": ["roles", "user"]},
@@ -3239,10 +3240,10 @@ class TestLeftovers(Base):
                                            users={"web": "removable"}, state="running",
                                            database={"state": "removable"}))
         self.assertEqual(self.under(p), [
-            self.WEB_OFF % "",
+            (self.WEB_OFF % "").replace("=web.", "=web,demo_dev."),
             self.KEEPS,
             "This plan removes the database demo_dev, after a copy kept 30 days: "
-            "project-apply runs it only with confirmRemove=demo_dev."])
+            "project-apply runs it only with confirmRemove=web,demo_dev."])
         self.assertEqual(p.outputs["removal"], {"pieces": {"web": ["roles", "user"]},
                                                 "database": "demo_dev", "start": False})
         # Running and nothing of web left: only the database, found by its read.
@@ -3310,7 +3311,7 @@ class TestLeftovers(Base):
         self.assertEqual(p.outputs["removes"], ["old", "demo_dev"])
         self.assertEqual(self.under(p)[0], (
             "This plan removes the component old (its database user if it exists, its "
-            "account): project-apply runs it only with confirmRemove=old."))
+            "account): project-apply runs it only with confirmRemove=old,demo_dev."))
         self.assertIn(skill.START_LINE, self.under(p))
         # Holding more than the tooling gave it: no evidence, its own sentence, no start.
         a["gcp_deploy-remove"] = removing({"old": ("absent", "kept")})
