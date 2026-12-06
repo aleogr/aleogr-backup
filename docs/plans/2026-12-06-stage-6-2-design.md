@@ -52,9 +52,9 @@ Two calls that come with A, also agreed on 2026-12-06:
 
 ## How SQL is run
 
-As Google documents it (read on 2026-12-06, nothing seen yet):
+As Google documents it (read on 2026-12-06) and as the nine proofs showed the same day ([`PROVIDER-FACTS.md`](../PROVIDER-FACTS.md), "Seen by hand on 2026-12-06, for stage 6.2"):
 
-- The Data API is off by default and is turned on per instance (`gcloud sql instances patch <instance> --data-api-access=ALLOW_DATA_API`).
+- The Data API is off by default and is turned on per instance (`gcloud sql instances patch <instance> --data-api-access=ALLOW_DATA_API`). **Google refuses that patch while the instance is stopped**; on a running instance it is accepted and restarts nothing. The setting is read by `gcloud sql instances describe`, stopped or not.
 - `gcloud sql instances execute-sql <instance> --database=<db> --sql=<statement>` sends one request to the Cloud SQL Admin API (`instances.executeSql`); with IAM authentication the statement runs as the caller, who must be an IAM user of the instance. The caller needs `cloudsql.instances.executesql`, which `roles/cloudsql.instanceUser` holds.
 - It works only while the instance runs. A request is cancelled after 30 seconds. It is meant for small administrative statements.
 - A database role can be given to an IAM user when it is created (`gcloud sql users create … --database-roles=<role>`), with no SQL.
@@ -64,16 +64,18 @@ As Google documents it (read on 2026-12-06, nothing seen yet):
 A new piece of the shared platform ([DESIGN.md](../DESIGN.md) section 6.8), made by a new skill of the db plugin, `gcp-cloud-sql_admin-setup`, and shown as a new row of the platform's plan, `database admin`, right after `copies`:
 
 1. the service account `aleogr-shared-sql-admin` in the shared project (the name in `defaults.json`, beside the instance's), with no key;
-2. on the shared project, `roles/cloudsql.instanceUser` for it, without a condition (it logs in and calls the Data API; whether it needs anything else is proof 4);
+2. on the shared project, `roles/cloudsql.instanceUser` for it, without a condition (it logs in and calls the Data API; proof 4 showed it needs nothing else);
 3. on that account only, `roles/iam.serviceAccountTokenCreator` for the account that runs the tooling, so that it may impersonate it. As with the login's role ([DESIGN.md](../DESIGN.md) section 6.8), the account is read from `gcloud` and never printed;
-4. the Data API turned on in the instance;
+4. the Data API turned on in the instance. **Made only while the instance runs** (proof 2);
 5. its database user, of the IAM service-account type, with the role `cloudsqlsuperuser`, which owns the databases Cloud SQL creates (proof 5). **Made only while the instance runs.**
 
-Pieces 1 to 4 are made by `platform-apply confirm=yes` with the instance stopped (proof 2 says whether piece 4 can be). Piece 5 needs the instance running, and the platform never starts it: the row then reads `ready, its database user not read` with the instance stopped, and the user is made by the first `project-apply` that has the instance running and something to make in a database (it calls `gcp-cloud-sql_admin-setup … part=user mode=apply` before the grants). A platform whose instance runs gets the user from `platform-apply` itself.
+Pieces 1 to 3 are made by `platform-apply confirm=yes` with the instance stopped. **Pieces 4 and 5 need the instance running** (changed by proof 2: the design first had piece 4 made with the instance stopped), and the platform never starts it. With the instance stopped the row reads `ready, its database user not read` when the Data API is on, and says in a line that the Data API is off when it is (the setting is read on a stopped instance); both are then made by the first `project-apply` that has the instance running and something to make in a database (it calls `gcp-cloud-sql_admin-setup … part=user mode=apply` before the grants: the Data API first, then the user). A platform whose instance runs gets both from `platform-apply` itself.
+
+**The impersonation is not ready at once**: a new binding of piece 3 took between half a minute and a minute and a half to work (proof 4). A read that is refused for it is `grants not read`, never an error, and the next run reads.
 
 States of the row: `ready` / `none`; `ready, its database user not read` / `none` (instance stopped); `missing` / `create`; `incomplete: <pieces>` / `update`; `needs attention` / `fix by hand` (the account holds a key, a role the tooling did not give, or someone else may impersonate it: counted and said, never changed); `not checked, will be checked after the instance exists`.
 
-Cost: none known. An account, two bindings and a setting of the instance are free; whether the Data API itself has a charge is read on Google's pricing page in proof 1, and nothing is turned on before the owner sees the answer.
+Cost: none known. An account, two bindings and a setting of the instance are free, and Google's pricing page names no charge for the Data API (proof 1, read on 2026-12-06: the absence of a price, not a written promise).
 
 ### The shapes
 
@@ -82,7 +84,9 @@ Every statement is one `gcloud sql instances execute-sql aleogr-shared --project
 - **`gcloud sql instances execute-sql` is refused everywhere by default** in the shared module, as `sql export` and `sql import` are, and by the guard of Claude Code's own commands ([DESIGN.md](../DESIGN.md) section 13.1). It is accepted only when its `--sql` text is, **whole**, one of the fixed texts below.
 - **The reads take no name.** Each read is one constant text, the same for every project; the command filters the rows it gets. So nothing a declaration holds can ever reach a read's SQL.
 - **The writes are four templates**, each accepted for one skill only. The names put in them are checked twice, by the skill and by the allowlist: the database by the rule of `gcp-cloud-sql_database-create` (`<project>_<environment>`, lower-case letters, digits and `_`), the user by the rule of `gcp-cloud-sql_access-grant` (`<project>-<component>@<project id>.iam`, lower-case letters, digits, `-`, `.` and `@`). Neither can hold a quote, a space or a `;`. Both are written between double quotes.
-- **One statement per command.** No `;` inside a text.
+- **One statement per command.** No `;` inside a text, and no text that starts with `@`: `--sql` would run several statements, or read them from a file (proof 3).
+- **The exit code is not the answer** (proof 7). A statement PostgreSQL refuses exits 0 with a `status` and no `results`; a `GRANT` that grants nothing exits 0 with a warning among `messages`. The command reads the JSON: an answer with a `status`, with a message that is not `INFO`, or without `results` is a refusal. And each write is followed by the read, which is what says the grant is there.
+- **Google's error text is never printed as it comes**: a refused impersonation names the address of the account that ran the command (proof 4). The command prints its own sentence, and of Google's only a line it recognises.
 
 | Kind | Skill | Text |
 |---|---|---|
@@ -93,7 +97,7 @@ Every statement is one `gcloud sql instances execute-sql aleogr-shared --project
 | write | `gcp-cloud-sql_access-grant` | `GRANT CREATE ON SCHEMA public TO "<user>"` (run in `<db>`) |
 | write | `gcp-cloud-sql_access-remove` | `REVOKE ALL ON DATABASE "<db>" FROM "<user>"` and `REVOKE ALL ON SCHEMA public FROM "<user>"` (run in `<db>`) |
 
-The exact text of the two reads is settled in the plan, from the real answers of proof 6.
+The exact text of the two reads is settled in the plan, from the real answers of proof 6: the texts used in the proof (`pg_database` and `pg_namespace` through `aclexplode`, with `acldefault` when the list is empty) gave one row per grantee and privilege, every value as text, and no `rows` key when nothing is returned.
 
 **Why the schema `public`** (Claude's call): a component's tables then work with no setting of the connection, as every migration tool expects. On PostgreSQL 15 and later nobody but the database's owner may create in `public`, so the grant is needed, and it is given per user.
 
@@ -103,7 +107,7 @@ For the database `<project>_<environment>`:
 
 - its owner is the one Cloud SQL gives (proof 5), and `PUBLIC` holds nothing on it;
 - each component declared with `"database": true` has `CONNECT` and `TEMPORARY` on it, and `CREATE` on its schema `public`;
-- nobody else holds anything on it, beside its owner and the roles Cloud SQL itself puts there (the list is fixed by proof 6).
+- nobody else holds anything on it, beside its owner and the roles Cloud SQL itself puts there. Proof 6 fixed the list: on the database, its owner, the role `cloudsqlsuperuser`; on its schema `public`, the owner `pg_database_owner`, `cloudsqlsuperuser` with `CREATE` and `USAGE`, and `PUBLIC` with `USAGE` only. The read of every database also lists `postgres`, `cloudsqladmin`, `template0` and `template1`, which are not a project's and are left out.
 
 What differs, and what a run does:
 
@@ -123,7 +127,7 @@ What differs, and what a run does:
 
 ### When a component leaves the database
 
-`gcp-cloud-sql_access-remove part=users` takes back the user's two grants (the two `REVOKE`, when the database still exists) before it deletes the user: PostgreSQL does not drop a role that still holds a privilege (proof 8 shows what Cloud SQL answers). A user that owns tables is still refused by Google and stays `kept` and `needs attention`, as stage 6.1c-1 says: the tooling never drops a table. When the database itself is removed (it goes before the users), there is nothing to take back.
+`gcp-cloud-sql_access-remove part=users` takes back the user's two grants (the two `REVOKE`, when the database still exists) before it deletes the user: PostgreSQL does not drop a role that still holds a privilege (proof 8: Google refuses the delete, and accepts it after the two `REVOKE`). Google's refusal is the same sentence for a grant and for a table owned, with only a count of objects: after the two `REVOKE`, what is still refused is a user that owns something. A user that owns tables is still refused by Google and stays `kept` and `needs attention`, as stage 6.1c-1 says: the tooling never drops a table. When the database itself is removed (it goes before the users), there is nothing to take back.
 
 ### The check
 
@@ -149,6 +153,8 @@ Cost: the shared instance is started once (about twelve minutes, then about R$ 0
 9. Whether a component's account, which already holds `roles/cloudsql.instanceUser`, can call the Data API as itself, and that it gets no more than its own user's rights. Expected: yes and yes; it is written down as a fact of the platform.
 
 A proof that fails changes the design before the plan, and the owner is told: above all 5 (the fallback is a statement that first takes the role of the owner) and 2.
+
+**The nine were made on 2026-12-06**, by the owner in Cloud Shell, and are recorded in [`PROVIDER-FACTS.md`](../PROVIDER-FACTS.md). Proof 5 held, so the fallback is not needed. What they changed here: the Data API is turned on only while the instance runs (2); the allowlist also refuses a text that starts with `@` (3); the answer is read from the JSON and not from the exit code, and Google's error text is not printed (4, 7); the list of Cloud SQL's own grantees (6). The instance ran about a quarter of an hour (about R$ 0.02) and was stopped by the owner; three throwaway service accounts (one stood for the administrator), their users and the database `proof_dev` were removed the same day. **The Data API was left turned on in the shared instance**, the owner told: the last proof needed it on with the instance stopped, and it cannot be turned off there without a start. The real run of 6.2a therefore finds piece 4 made.
 
 ## Known limits (to carry to section 18)
 
