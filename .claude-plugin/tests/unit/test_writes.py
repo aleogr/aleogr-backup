@@ -3458,20 +3458,47 @@ class TestTheWritesOfTheSqlAdministrator(unittest.TestCase):
                         common.write_refusal(skill, ADMIN_USER_CREATE, root=DB))
 
     def test_another_skill_never_makes_them(self):
-        # The administrator's login role is, as a command, one of the two roles
-        # gcp-cloud-sql_access-grant gives an account on the shared project (its shape is
-        # of stage 4c and is unchanged): the one write here that another skill may run.
-        shared = {(json.dumps(ADMIN_ROLE), "gcp-cloud-sql_access-grant")}
+        # No write of the administrator is a write of another skill: its login role is,
+        # as words, one of the two roles gcp-cloud-sql_access-grant gives an account on
+        # the shared project, and that skill is refused the platform's own accounts.
         for skill in EVERY_SKILL + ["project-apply", "platform-apply"]:
             if skill == ADMIN_SKILL:
                 continue
             for cmd in ADMIN_WRITES:
                 with self.subTest(skill=skill, cmd=" ".join(cmd)):
-                    why = common.write_refusal(skill, cmd, root=DB)
-                    if (json.dumps(cmd), skill) in shared:
-                        self.assertIsNone(why)
-                    else:
-                        self.assertIsNotNone(why)
+                    self.assertIsNotNone(common.write_refusal(skill, cmd, root=DB))
+
+    def test_access_grant_is_refused_the_platform_s_accounts(self):
+        """gcp-cloud-sql_access-grant makes a user with no database role and gives
+        roles/cloudsql.client: never to the administrator or to the instance's switch,
+        whatever project their address names."""
+        skill = "gcp-cloud-sql_access-grant"
+        for account_id in ("aleogr-shared-sql-admin", "aleogr-shared-sql-switch"):
+            for pid in (S, OTHER_S, P):
+                user = g("sql users create %s@%s.iam --instance=aleogr-shared --project=%s "
+                         "--type=cloud_iam_service_account --quiet" % (account_id, pid, S))
+                cmds = [user] + [
+                    g("projects add-iam-policy-binding %s --member=serviceAccount:%s@%s"
+                      ".iam.gserviceaccount.com --role=%s --condition=None --quiet"
+                      % (S, account_id, pid, role))
+                    for role in ("roles/cloudsql.client", "roles/cloudsql.instanceUser")]
+                for cmd in cmds:
+                    with self.subTest(cmd=" ".join(cmd)):
+                        self.assertIsNotNone(common.write_refusal(skill, cmd, root=DB))
+        # A component's account is given them as before, also one whose id only holds
+        # the platform's.
+        for account_id in ("demo-web", "aleogr-shared-sql-admin2", "x-aleogr-shared-sql-admin"):
+            user = g("sql users create %s@%s.iam --instance=aleogr-shared --project=%s "
+                     "--type=cloud_iam_service_account --quiet" % (account_id, P, S))
+            role = g("projects add-iam-policy-binding %s --member=serviceAccount:%s@%s"
+                     ".iam.gserviceaccount.com --role=roles/cloudsql.client --condition=None "
+                     "--quiet" % (S, account_id, P))
+            for cmd in (user, role):
+                with self.subTest(cmd=" ".join(cmd)):
+                    self.assertIsNone(common.write_refusal(skill, cmd, root=DB))
+        # The administrator's own role is still its own skill's write.
+        self.assertIsNone(common.write_refusal(ADMIN_SKILL, ADMIN_ROLE, root=DB))
+        self.assertIsNone(common.write_refusal(ADMIN_SKILL, ADMIN_USER_CREATE, root=DB))
 
     def test_it_makes_no_write_of_another_skill(self):
         for other, cmds in ALLOWED.items():

@@ -972,6 +972,14 @@ class TestTheGuardedReads(unittest.TestCase):
                 self.assertEqual(common.always_refused(cmd), SQL_REFUSED)
                 for plugin in (None, DB_COMMAND):
                     self.assertEqual(common.read_refusal(cmd, plugin), SQL_REFUSED)
+        # Nor is it reached by flags written before it with their values apart.
+        far = ["gcloud", "sql", "--project", "p", "--format", "json", "--database", "d",
+               "instances", "execute-sql", "i", "--sql", "SELECT 1"]
+        self.assertEqual(common.always_refused(far), SQL_REFUSED)
+        for skill in ("gcp-cloud-sql_admin-setup", "gcp-cloud-sql_database-describe"):
+            self.assertEqual(common.always_refused(far, skill), SQL_REFUSED)
+        for plugin in (None, DB_COMMAND):
+            self.assertEqual(common.read_refusal(far, plugin), SQL_REFUSED)
         # A name that only holds the word is not the command.
         self.assertIsNone(common.read_refusal(
             ["gcloud", "sql", "instances", "describe", "execute-sql-1", "--project=" + S,

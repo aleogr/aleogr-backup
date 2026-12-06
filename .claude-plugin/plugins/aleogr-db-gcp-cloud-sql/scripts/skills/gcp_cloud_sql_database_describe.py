@@ -12,7 +12,8 @@ Stage 6.2a added the read of the grants: two SQL reads through the platform's da
 administrator, only when the instance runs and the database exists, and their judgement
 (`judge`). Nothing a command printed is ever in a line or in the block: a grantee's or an
 owner's name, which comes from the rows of a read that worked, is only ever printed in a
-line and never used to build a command."""
+line, only when it is a plain name (`_shown`: a person's address or a name that is prose
+is `a role this tooling does not name`), and never used to build a command."""
 
 import json
 import re
@@ -48,6 +49,9 @@ OPS_NOT_CHECKED = "Pending operations could not be checked."
 DB_OWNER = "cloudsqlsuperuser"
 SCHEMA_OWNER = "pg_database_owner"
 PUBLIC = "PUBLIC"
+# A role's name that a line may print (see _shown), and what stands for any other.
+_NAME = re.compile(r"[a-z0-9_.@-]{1,63}")
+UNNAMED = "a role this tooling does not name"
 # What each place's grantees hold on a database as this tooling makes it (proof 6 of
 # stage 6.2, and the three statements of 6.2b).
 _DB_OWNER_HOLDS = frozenset(("CONNECT", "CREATE", "TEMPORARY"))
@@ -163,9 +167,21 @@ def _outputs(state, database, exists, users, read, grants=None):
 
 
 def _shown(name):
-    """A role's name as a line shows it: what cannot be printed becomes `?`, so a name
-    cannot break a line in two."""
-    return "".join(ch if ch.isprintable() else "?" for ch in name)
+    """A role's name as a line shows it. A name read from the database is PostgreSQL's
+    free text, and a person's database user is an e-mail address: it is printed only
+    when it is `PUBLIC` or made of lowercase letters, digits, `_`, `.`, `@` and `-` (at
+    most 63), and either holds no `@` or ends in `.iam` (the user of a service account).
+    Anything else is UNNAMED: no address and no sentence of a name reaches a line."""
+    if name == PUBLIC:
+        return name
+    if _NAME.fullmatch(name) and ("@" not in name or name.endswith(".iam")):
+        return name
+    return UNNAMED
+
+
+def _printable(text):
+    """What cannot be printed becomes `?`, so a privilege cannot break a line in two."""
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
 
 
 def _well_formed(rows, columns):
@@ -186,7 +202,7 @@ def _by_grantee(rows):
 
 
 def _privileges(names):
-    return ", ".join(_shown(n) for n in sorted(names))
+    return ", ".join(_printable(n) for n in sorted(names))
 
 
 def judge(database, accounts, database_rows, schema_rows):

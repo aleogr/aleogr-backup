@@ -165,6 +165,18 @@ class TestNoWrite(unittest.TestCase):
         self.assertEqual(r.lines, ["The database user of account would have 65 characters: "
                                    "PostgreSQL allows 63."])
 
+    def test_the_platform_s_own_accounts_are_refused_before_any_command(self):
+        for account_id in ("aleogr-shared-sql-admin", "aleogr-shared-sql-switch"):
+            for mode in ("plan", "apply"):
+                account = "%s@aleogr-shared-ab12.iam.gserviceaccount.com" % account_id
+                r, ctx = run(account=account, mode=mode)
+                self.assertEqual(r.status, "failed")
+                self.assertEqual(r.lines, [
+                    "account is an account of the platform itself, which this skill never "
+                    "gives access as a component's."])
+                self.assertEqual(ctx.log, [])
+                self.assertNotIn("@", json.dumps(r.block))
+
     def test_an_instance_that_is_not_running(self):
         for answer, state in ((instance("NEVER"), "stopped"),
                               (instance("ALWAYS", "MAINTENANCE"), "starting"),

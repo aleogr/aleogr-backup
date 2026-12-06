@@ -219,15 +219,15 @@ class TestTheGoldenWrites(unittest.TestCase):
                                               "user"])
         for piece in skill.PIECES:
             self.assertIsNone(common.write_refusal(SKILL, writes[piece], root=ROOT), piece)
-        # No other skill may run them, but one: gcp-cloud-sql_access-grant gives the same
-        # role to any service account, so its shape also fits the administrator's.
+        # No other skill may run them: gcp-cloud-sql_access-grant, which gives the same
+        # role to a component's account, is refused the administrator's.
         allowed = set()
         for other in list(common.WRITE_SHAPES) + ["platform-apply"]:
             for piece in skill.PIECES:
                 if other != SKILL and common.write_refusal(other, writes[piece],
                                                            root=ROOT) is None:
                     allowed.add((other, piece))
-        self.assertEqual(allowed, {("gcp-cloud-sql_access-grant", "role")})
+        self.assertEqual(allowed, set())
         with open(skill.__file__, encoding="utf-8") as f:
             code = f.read().split('"""', 2)[2]
         self.assertEqual(code.count("ctx.write("), 1)
@@ -657,7 +657,7 @@ class TestApply(unittest.TestCase):
         self.assertEqual(ctx.writes, [W_ACCOUNT, W_ROLE])
         self.assertNotIn(SLEEP, ctx.ran)
         self.assertEqual(r.status, "failed")
-        self.assertEqual(r.lines, [skill.MADE["account"], skill.MAKE_FAILED["role"] % "1 try"])
+        self.assertEqual(r.lines, [skill.MAKE_FAILED["role"] % "1 try", skill.MADE["account"]])
 
     def test_a_binding_never_visible_ends_after_ten_tries(self):
         a = missing()
@@ -665,7 +665,8 @@ class TestApply(unittest.TestCase):
         r, ctx = run(a)
         self.assertEqual((ctx.ran.count(W_ROLE), ctx.ran.count(SLEEP)), (10, 9))
         self.assertEqual(r.status, "failed")
-        self.assertEqual(r.lines[-1], skill.MAKE_FAILED["role"] % "10 tries")
+        self.assertEqual(r.lines, [skill.MAKE_FAILED["role"] % "10 tries",
+                                   skill.MADE["account"]])
 
     def test_a_spent_wait_budget_ends_pending(self):
         a = missing()
@@ -693,21 +694,153 @@ class TestApply(unittest.TestCase):
                 self.assertEqual(ctx.writes[-1], write)
                 self.assertEqual(len(ctx.writes), len(before) + 1)
                 self.assertEqual(r.status, "failed")
-                self.assertEqual(r.lines, [skill.MADE[p] for p in before]
-                                 + [skill.MAKE_FAILED[piece]])
+                # The failure is said first: a caller's cause is the first sentence.
+                self.assertEqual(r.lines, [skill.MAKE_FAILED[piece]]
+                                 + [skill.MADE[p] for p in before])
+                self.assertEqual(common.render_answer(r).splitlines()[0][:len(
+                    skill.MAKE_FAILED[piece])], skill.MAKE_FAILED[piece])
                 self.assertNotIn(PLANTED, text_of(r))
 
     def test_the_read_back_decides(self):
+        made = [skill.MADE[p] for p in skill.PIECES[:3]]
         a = missing()
         a[POLICY] = [ok(project_policy())]  # the role is still not there
         r, ctx = run(a)
         self.assertEqual((r.status, out(r)["state"], out(r)["missing"]),
                          ("failed", "incomplete", ["role"]))
-        self.assertEqual(r.lines[-1], skill.READ_BACK_DIFFERS % "incomplete")
+        self.assertEqual(r.lines, [skill.READ_BACK_DIFFERS % "incomplete"] + made)
         a = missing()
         a[KEYS] = [DENIED]
         r, ctx = run(a)
-        self.assertEqual((r.status, r.lines[-1]), ("failed", skill.READ_BACK_FAILED))
+        self.assertEqual((r.status, r.lines), ("failed", [skill.READ_BACK_FAILED] + made))
+
+    def test_a_failed_answer_says_the_failure_first(self):
+        """platform-apply says the cause of a stop with the skill's first sentence: never
+        a `Made ...` line."""
+        cases = []
+        for write in (W_ROLE, W_IMPERSONATION, W_DATA_API, W_USER):
+            a = missing(True, None)
+            a[write] = [DENIED]
+            cases.append(a)
+        a = missing()
+        a[POLICY] = [ok(project_policy())]
+        cases.append(a)
+        a = missing()
+        a[OWN] = [DENIED]
+        cases.append(a)
+        firsts = set(skill.MAKE_FAILED.values()) | {skill.READ_BACK_FAILED}
+        for a in cases:
+            r, ctx = run(a)
+            self.assertEqual(r.status, "failed")
+            self.assertIn(skill.MADE["account"], r.lines[1:])
+            first = r.lines[0]
+            self.assertFalse(first.startswith(("Made", "Turned")), first)
+            self.assertTrue(first in firsts or first == skill.READ_BACK_DIFFERS % "incomplete"
+                            or any(first == f % "1 try" for f in (
+                                skill.MAKE_FAILED["role"], skill.MAKE_FAILED["impersonation"])),
+                            first)
+
+    def test_an_instance_that_started_during_the_run_is_not_a_failure(self):
+        """Stopped at the first read, running at the read back: the Data API and the user
+        were never this run's to make, so what is still missing is the next run's."""
+        for api, account, lacking in (
+                ("ALLOW_DATA_API", ABSENT, ["user"]), (None, ABSENT, ["data api", "user"]),
+                ("ALLOW_DATA_API", None, ["user"])):
+            with self.subTest(api=api, account=account is not None):
+                a = missing(api=api)
+                a[INSTANCE] = [ok(instance(False, api)), ok(instance(True, api))]
+                a[USERS] = [ok([BUILT_IN])]
+                if account is None:  # only the role is missing
+                    a[ADMIN] = [ok(THE_ACCOUNT)]
+                    a[POLICY] = [ok(project_policy()), ok(project_policy(LOGIN))]
+                r, ctx = run(a)
+                writes = [W_ROLE] if account is None else [W_ACCOUNT, W_ROLE, W_IMPERSONATION]
+                self.assertEqual(ctx.writes, writes)  # no patch and no user: not this run's
+                self.assertNotIn(SQL, ctx.ran)
+                self.assertEqual((r.status, out(r)), ("updated", outputs(
+                    "incomplete", lacking, instance_state="running",
+                    api="on" if api else "off")))
+                made = ["role"] if account is None else list(skill.PIECES[:3])
+                self.assertEqual(r.lines, [skill.MADE[p] for p in made] + [
+                    skill.INCOMPLETE_LINE % skill._and([skill.LACKS[p] for p in lacking]),
+                    skill.STATE_CHANGED])
+                self.assertEqual(r.block["pending"], [])
+        self.assertEqual(skill.STATE_CHANGED, (
+            "The state of the shared instance changed during this run: the Data API and the "
+            "administrator's database user, where missing, are made by the first run that "
+            "finds it running."))
+
+    def test_started_during_the_run_another_piece_still_missing_is_failed(self):
+        a = missing()
+        a[INSTANCE] = [ok(instance(False)), ok(instance(True))]
+        a[USERS] = [ok([BUILT_IN])]
+        a[POLICY] = [ok(project_policy())]  # the role, which this run made, is not there
+        r, ctx = run(a)
+        self.assertEqual((r.status, out(r)["missing"]), ("failed", ["role", "user"]))
+        self.assertEqual(r.lines[0], skill.READ_BACK_DIFFERS % "incomplete")
+
+    def test_running_all_along_a_piece_still_missing_is_failed(self):
+        a = missing(True)
+        a[USERS] = [ok([BUILT_IN])]  # the user this run made is not listed
+        r, ctx = run(a)
+        self.assertEqual(ctx.writes[-1], W_USER)
+        self.assertEqual((r.status, out(r)["missing"]), ("failed", ["user"]))
+        self.assertEqual(r.lines[0], skill.READ_BACK_DIFFERS % "incomplete")
+
+    def test_an_instance_that_stopped_during_the_run_is_not_a_failure(self):
+        """Running at the first read, and the patch or the user's create fails: the
+        instance is read again; no longer running, the run ends with what it made."""
+        for write, before in ((W_DATA_API, list(skill.PIECES[:3])),
+                              (W_USER, list(skill.PIECES[:4]))):
+            for state in ("stopped", "starting"):
+                with self.subTest(write=write, state=state):
+                    a = missing(True, None)
+                    a[write] = [DENIED]
+                    patched = "ALLOW_DATA_API" if write == W_USER else None
+                    gone = (instance(False, patched) if state == "stopped" else
+                            instance(True, patched, state="MAINTENANCE"))
+                    a[INSTANCE] = [ok(instance(True, None)), ok(gone)]
+                    r, ctx = run(a)
+                    self.assertEqual(ctx.writes[-1], write)
+                    self.assertEqual(len(ctx.writes), len(before) + 1)
+                    # The instance alone, then the whole read back.
+                    self.assertEqual(ctx.ran[-6:], [INSTANCE] + READS_OF_AN_ACCOUNT)
+                    self.assertEqual((r.status, out(r)), ("updated", outputs(
+                        "ready, its database user not read", instance_state=state,
+                        api="on" if patched else "off")))
+                    self.assertEqual(r.lines, [skill.MADE[p] for p in before] + [
+                        skill.MADE_LINE,
+                        skill.NOT_READ_STATE % state if patched else skill.DATA_API_OFF,
+                        skill.STATE_CHANGED])
+                    self.assertNotIn(PLANTED, text_of(r))
+
+    def test_stopped_during_the_run_with_nothing_made_is_unchanged(self):
+        a = ready(True)
+        a[USERS] = [ok([BUILT_IN])]
+        a[W_USER] = [DENIED]
+        a[INSTANCE] = [ok(instance(True)), ok(instance(False))]
+        r, ctx = run(a)
+        self.assertEqual(ctx.writes, [W_USER])
+        self.assertEqual((r.status, out(r)["state"]),
+                         ("unchanged", "ready, its database user not read"))
+        self.assertEqual(r.lines, [skill.MADE_LINE, skill.NOT_READ_STATE % "stopped",
+                                   skill.STATE_CHANGED])
+
+    def test_still_running_a_failed_patch_or_user_is_failed(self):
+        for write, piece in ((W_DATA_API, "data api"), (W_USER, "user")):
+            with self.subTest(piece=piece):
+                a = missing(True, None)
+                a[write] = [DENIED]
+                r, ctx = run(a)
+                self.assertEqual(ctx.ran[-3:], [write, INSTANCE, OPS])  # no read back
+                self.assertEqual((r.status, r.lines[0]), ("failed", skill.MAKE_FAILED[piece]))
+        # An instance that cannot be read again is failed as well.
+        a = missing(True, None)
+        a[W_USER] = [DENIED]
+        a[INSTANCE] = [ok(instance(True, None)), DENIED]
+        r, ctx = run(a)
+        self.assertEqual((r.status, r.lines[0]), ("failed", skill.MAKE_FAILED["user"]))
+        self.assertEqual(ctx.ran[-1], INSTANCE)
 
 
 class TestTheReadsThatFail(unittest.TestCase):
@@ -729,15 +862,30 @@ class TestTheReadsThatFail(unittest.TestCase):
                     self.assertEqual(out(r)["state"], None)
                     self.assertNotIn(PLANTED, text_of(r))
 
-    def test_an_account_absent_by_404_or_not_found_only(self):
+    def test_an_account_absent_by_not_found_or_the_status_404_only(self):
         for text, absent in (("NOT_FOUND: Unknown service account.", True),
                              ("HTTPError 404: no such account.", True),
-                             ("PERMISSION_DENIED: you may not.", False)):
+                             ("the request failed, code: 404.", True),
+                             ("the request failed (code=404).", True),
+                             ('{"error": {"code": 404}}', True),
+                             ("[404] no such account.", True),
+                             ("PERMISSION_DENIED: you may not.", False),
+                             # A denial whose text only holds the digits is a denial.
+                             ("PERMISSION_DENIED: Permission denied on resource project "
+                              "aleogr-shared-x404.", False),
+                             ("PERMISSION_DENIED: project 404404 [aleogr-shared-404]", False),
+                             ("HTTPError 4040: odd.", False),
+                             ("HTTPError 403: request 1404 refused, code: 4041.", False),
+                             ("RESOURCE_NOT_FOUND_OR_DENIED: no.", False)):
             a = ready()
             a[ADMIN] = [err(text)]
             r, ctx = run(a, mode="plan")
             self.assertEqual(r.status, "would-update" if absent else "failed", text)
             self.assertEqual(ctx.ran, [ACCOUNT, INSTANCE, ADMIN])
+            if not absent:
+                self.assertEqual((r.lines, out(r)["state"]), ([skill.ADMIN_FAILED], None))
+                r, ctx = run(a)
+                self.assertEqual((r.status, ctx.writes), ("failed", []), text)
 
     def test_an_empty_list_of_keys_or_users_is_none(self):
         a = ready(True)

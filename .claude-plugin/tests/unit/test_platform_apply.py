@@ -1990,6 +1990,25 @@ class TestAdmin(unittest.TestCase):
         run(cloud)
         self.assertEqual(names(cloud), [ADMIN_SKILL, "gcp_login-setup"])
 
+    def test_updated_with_pieces_left_for_the_next_run_goes_on(self):
+        """The instance started while the administrator was being made: its skill ends
+        `updated` with the state `incomplete` (the Data API and its user are the next
+        run's), and the run goes on to the login."""
+        def answer(cloud, args):
+            cloud.admin, cloud.instance = "incomplete", "running"
+            return res("updated", answer=[
+                "Made the account of the platform's database administrator, with no key."],
+                state="incomplete", missing=["user"], attention=[], instanceState="running",
+                dataApi="on", why=None)
+        cloud = Cloud(admin=None, login=False)
+        cloud.answers[ADMIN_SKILL] = answer
+        h = run(cloud)
+        self.assertEqual(names(cloud), [ADMIN_SKILL, "gcp_login-setup"])
+        self.assertEqual(h.lines[:2], ["gcp-cloud-sql_admin-setup: updated",
+                                       "gcp_login-setup: updated"])
+        self.assertNotEqual(h.block["status"], "failed")
+        self.assertEqual(len(h.plans), 2)
+
     def test_an_administrator_that_cannot_be_read_fails_the_plan(self):
         cloud = Cloud(admin="unread")
         h = run(cloud)

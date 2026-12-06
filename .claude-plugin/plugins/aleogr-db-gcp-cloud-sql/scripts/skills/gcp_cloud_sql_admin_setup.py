@@ -17,8 +17,10 @@ The rules are this module's, pinned by its unit tests
      running, its pending operations) and `settings.dataApiAccess` (`on` only for
      `ALLOW_DATA_API`; absent is `off`); it answers on a stopped instance too;
    - the administrator's account (`gcloud iam service-accounts describe`): absent on
-     `NOT_FOUND` or `404`, any other failure ends `failed`. Absent: every piece is
-     missing and no other read is made;
+     `NOT_FOUND`, or on 404 as a status code (`HTTPError 404`, `code: 404`, `code=404`,
+     `[404]`: never the digits alone, which a denial may hold in a project's id); any
+     other failure ends `failed`. Absent: every piece is missing and no other read is
+     made;
    - its keys made by a user (`gcloud iam service-accounts keys list
      --managed-by=user`);
    - the shared project's policy (`gcloud projects get-iam-policy`);
@@ -50,6 +52,14 @@ The rules are this module's, pinned by its unit tests
    what is missing. A binding refused because the new account is not visible yet is
    tried again (at most 10 tries, through ctx.wait()). The Data API and the user only
    while running, the Data API first. Then every read again, and that read decides.
+   The instance may change state under a run. Not running at the first read and running
+   at the read back, with only `data api` and/or `user` still missing (this run never
+   tried to make them): the run ends `updated`, the state `incomplete` as read, and a
+   line says that the next run makes them. Running at the first read, and the patch or
+   the user's create fails: the instance is read again; no longer running, the run goes
+   to the read back and ends `updated` (`unchanged` when it made nothing) with that
+   same line; still running, `failed`. In a `failed` answer the failure's sentence is
+   first and what was made is said after it.
    When this run made the impersonation or the user and the SQL read answers
    `administrator` (a new permission takes a minute or two at Google), the SQL read is
    tried again (at most 5 tries, through ctx.wait()); still refused, the run ends
@@ -94,6 +104,12 @@ BINDING_TRIES = 10  # per binding, the first one included (so at most 9 waits)
 SQL_TRIES = 5  # of the SQL read after this run's writes, the first one included
 NOT_VISIBLE = ("NOT_FOUND", "does not exist")
 MEMBER_SHOWN = "--member=<the account that runs this>"
+
+# How a failed read says the account does not exist: `NOT_FOUND`, or 404 as a status
+# code (`HTTPError 404`, `code: 404`, `code=404`, `[404]`). The digits alone are not it:
+# a denial may name a project whose id holds them.
+_ABSENT = re.compile(r"(?<![A-Za-z0-9_])NOT_FOUND(?![A-Za-z0-9_])"
+                     r"|\bHTTPError 404\b|\bcode\"?\s?[:=]\s?404\b|\[404\]")
 
 _PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _INSTANCE = re.compile(r"[a-z][a-z0-9-]{0,59}")
@@ -168,6 +184,9 @@ NOT_READ_ANSWER = ("The administrator's database user was not read: the shared i
                    "not answer the read.")
 USER_LATER = ("The shared instance is %s: the administrator's database user is made by the "
               "first run that finds it running.")
+STATE_CHANGED = ("The state of the shared instance changed during this run: the Data API and "
+                 "the administrator's database user, where missing, are made by the first "
+                 "run that finds it running.")
 UNCHANGED = " Nothing was changed."
 ATTENTION_LINES = {
     DISABLED: "The account of the platform's database administrator is disabled.",
@@ -416,6 +435,25 @@ def read_user(ctx, shared, instance):
     return ATTENTION, None
 
 
+def read_instance(ctx, shared, instance):
+    """The instance as it is now: (state, `on` or `off` of the Data API, notes), or None
+    when it could not be read. While it looks running, its pending operations are read
+    too: an update under way is `starting`."""
+    data = _json(ctx.read(instance_command(shared, instance)))
+    if data is None:
+        return None
+    settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+    state = instance_state(settings.get("activationPolicy"), data.get("state"))
+    notes = []
+    if state == "running":
+        ops = ctx.read(operations_command(shared, instance))
+        if not ops.ok:
+            notes.append(OPS_NOT_CHECKED)
+        elif any(line.split()[:1] == ["UPDATE"] for line in ops.out.splitlines()):
+            state = "starting"
+    return state, "on" if settings.get("dataApiAccess") == DATA_API_ON else "off", notes
+
+
 def _blank():
     return {"failed": None, "notes": [], "state": None, "missing": [], "attention": [],
             "causes": [], "instanceState": None, "dataApi": None, "why": None}
@@ -438,25 +476,17 @@ def judge(ctx, shared, instance, member):
     None), the outputs' keys, `notes` and `causes` (the keys of ATTENTION_LINES)."""
     j = _blank()
 
-    data = _json(ctx.read(instance_command(shared, instance)))
-    if data is None:
+    read = read_instance(ctx, shared, instance)
+    if read is None:
         j["failed"] = INSTANCE_FAILED % instance
         return j
-    settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-    state = instance_state(settings.get("activationPolicy"), data.get("state"))
-    if state == "running":
-        ops = ctx.read(operations_command(shared, instance))
-        if not ops.ok:
-            j["notes"].append(OPS_NOT_CHECKED)
-        elif any(line.split()[:1] == ["UPDATE"] for line in ops.out.splitlines()):
-            state = "starting"
+    state, j["dataApi"], j["notes"] = read
     running = state == "running"
     j["instanceState"] = state
-    j["dataApi"] = "on" if settings.get("dataApiAccess") == DATA_API_ON else "off"
 
     c = ctx.read(admin_command(shared))
     if not c.ok:
-        if "NOT_FOUND" in c.text or "404" in c.text:
+        if _ABSENT.search(c.text):
             j["state"] = MISSING
             j["missing"] = [ACCOUNT, ROLE, IMPERSONATION]
             if running:
@@ -613,7 +643,10 @@ def run(args, ctx):
     if mode != "apply":
         return result("would-update", j, state_lines(j) + [WOULD[p] for p in todo])
 
+    # In a `failed` answer the failure is said first and what was made after it: a
+    # caller (platform-apply) says the cause of its stop with the first sentence.
     lines, made = [], []
+    moved = None  # the piece whose write failed on an instance that is no longer running
     for piece in todo:
         if piece in (DATA_API, USER) and j["instanceState"] != "running":
             continue  # never reached: judge names them only while running
@@ -626,18 +659,27 @@ def run(args, ctx):
                 made.append(piece)
                 break
             if piece not in (ROLE, IMPERSONATION):
-                return failed(j, lines + [MAKE_FAILED[piece]])
+                if piece in (DATA_API, USER):
+                    # The instance may have stopped under this run: read again, it
+                    # decides whether this is a failure or the next run's to make.
+                    now = read_instance(ctx, shared, instance)
+                    if now is not None and now[0] != "running":
+                        moved = piece
+                        break
+                return failed(j, [MAKE_FAILED[piece]] + lines)
             visible_later = any(w in c.text for w in NOT_VISIBLE)
             if not visible_later or tries >= BINDING_TRIES or not ctx.wait():
-                lines.append(MAKE_FAILED[piece] % _tries(tries))
+                sentence = MAKE_FAILED[piece] % _tries(tries)
                 if ctx.wait_refused:
-                    lines.append(common.WAIT_BUDGET_SENTENCE)
-                    return result("pending", j, lines, [ctx.wait_budget_item()])
-                return failed(j, lines)
+                    return result("pending", j, lines + [sentence, common.WAIT_BUDGET_SENTENCE],
+                                  [ctx.wait_budget_item()])
+                return failed(j, [sentence] + lines)
+        if moved:
+            break
 
     after = judge(ctx, shared, instance, member)
     if after["failed"]:
-        return failed(after, lines + [READ_BACK_FAILED])
+        return failed(after, [MAKE_FAILED[moved] if moved else READ_BACK_FAILED] + lines)
     # A new permission takes a minute or two to work at Google: the SQL read alone is
     # tried again, and a read still refused is never a failure.
     tries = 1
@@ -647,7 +689,20 @@ def run(args, ctx):
         tries += 1
         _say_user(after, *read_user(ctx, shared, instance))
     if after["state"] == ATTENTION:
-        return blocked(after, lines + state_lines(after, changed=True))
+        return blocked(after, lines + state_lines(after, changed=bool(made)))
+    if moved:
+        # The write failed and the instance is no longer running: with it read back not
+        # running, and nothing else missing, what was not made is the next run's.
+        if after["instanceState"] == "running" or after["state"] in (MISSING, INCOMPLETE):
+            return failed(after, [MAKE_FAILED[moved]] + lines)
+        return result("updated" if made else "unchanged", after,
+                      lines + state_lines(after) + [STATE_CHANGED])
     if after["state"] in (MISSING, INCOMPLETE):
-        return failed(after, lines + [READ_BACK_DIFFERS % after["state"]])
+        # Not running at the first read and running now: the Data API and the user were
+        # never this run's to make, so they alone still missing is no failure.
+        later = (after["state"] == INCOMPLETE and j["instanceState"] != "running"
+                 and all(p in (DATA_API, USER) for p in after["missing"]))
+        if not later:
+            return failed(after, [READ_BACK_DIFFERS % after["state"]] + lines)
+        return result("updated", after, lines + state_lines(after) + [STATE_CHANGED])
     return result("updated", after, lines + state_lines(after))

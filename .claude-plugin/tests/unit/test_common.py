@@ -839,6 +839,23 @@ class TestSqlAnswer(unittest.TestCase):
                                                 "returned.", "severity": "INFO"}]),
                  "statement")
 
+    def test_statement_an_entry_with_a_status(self):
+        # A result entry that carries its own status failed, whatever rows are beside it.
+        entry = sql_entry(["x"], ["1"])
+        entry["status"] = {"code": 3, "message": "pq: boom"}
+        self.why(sql_done([entry]), "statement")
+        self.why(sql_done([dict(sql_entry(["x"], ["1"]), status={})]), "statement")
+        self.why(sql_done([dict(sql_entry(["x"], ["1"]), status=None)]), "statement")
+
+    def test_statement_an_entry_with_a_partial_result(self):
+        # Rows cut short are not the answer of the read.
+        for cut in (True, "true", 1):
+            self.why(sql_done([dict(sql_entry(["x"], ["1"]), partialResult=cut)]), "statement")
+        # A `partialResult` that is not truthy is a whole answer.
+        for whole in (False, None):
+            done = sql_done([dict(sql_entry(["x"], ["1"]), partialResult=whole)])
+            self.assertEqual(common.sql_answer(done), ([{"x": "1"}], None))
+
     def test_statement_a_write_s_empty_entry(self):
         # A write gives `{}`: here it is a refusal, a read always has `columns`.
         self.why(sql_done([{}]), "statement")

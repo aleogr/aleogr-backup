@@ -1213,6 +1213,24 @@ class TestEnvironmentRows(unittest.TestCase):
         p = self.granted(self.read_grants(), self.HELD, answer=answer)
         self.assertEqual(self.grant_lines(p), [])
 
+    def test_a_line_about_a_role_the_skill_does_not_name_is_relayed(self):
+        """A grantee or an owner the skill does not print (a person's address, prose) is
+        `a role this tooling does not name` in its lines, which are relayed as the others."""
+        others = [
+            "On the database demo_dev, a role this tooling does not name holds CONNECT, "
+            "which this tooling does not give.",
+            "On the schema public of demo_dev, a role this tooling does not name holds "
+            "USAGE, which this tooling does not give.",
+            "The database demo_dev is owned by a role this tooling does not name, not by "
+            "cloudsqlsuperuser.",
+            "The schema public of demo_dev is owned by a role this tooling does not name, "
+            "not by pg_database_owner."]
+        p = self.granted(self.read_grants(others=4), self.HELD,
+                         answer=["The database demo_dev exists."] + others)
+        self.assertEqual(self.grant_lines(p),
+                         ["The database demo_dev needs attention:"] + others)
+        self.assertTrue(all("a role this tooling does not name" in l for l in others))
+
     def test_the_grants_not_read_for_the_administrator_name_the_platform_plan(self):
         for why in ("administrator", "data api", "user"):
             p = self.granted({"read": False, "why": why, "open": None, "others": None})

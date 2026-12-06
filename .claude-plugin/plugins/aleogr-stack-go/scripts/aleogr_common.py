@@ -1264,6 +1264,27 @@ _SQL_ADMIN_SA = re.escape(SQL_ADMIN_ID) + "@" + _PID + r"\.iam\.gserviceaccount\
 _SQL_ADMIN_USER = re.escape(SQL_ADMIN_ID) + "@(" + _PID + r")\.iam"
 
 
+# The accounts of the platform itself in the shared project (the instance's switch, the
+# database administrator): each is made and given its access by its own skill alone.
+# gcp-cloud-sql_access-grant, which lets a component's account connect, is refused them
+# (_not_platform_account): the administrator's user is never made without its database
+# role, and neither account is ever given roles/cloudsql.client.
+SQL_PLATFORM_IDS = ("aleogr-shared-sql-switch", SQL_ADMIN_ID)
+
+
+def _not_platform_account(args):
+    """The check of the two writes of gcp-cloud-sql_access-grant: the account (the
+    user's name, or the binding's member) is not one of SQL_PLATFORM_IDS, whatever
+    project its address names."""
+    if args[:3] == ["sql", "users", "create"]:
+        account = args[3] if len(args) > 3 else ""
+    else:
+        account = (_flag_value(args, "--member") or "").split(":", 1)[-1]
+    if account.split("@", 1)[0] in SQL_PLATFORM_IDS:
+        return "the account is the platform's own, not a component's"
+    return None
+
+
 def sql_admin_account(shared):
     """The administrator's account in the shared project `shared`."""
     return "%s@%s.iam.gserviceaccount.com" % (SQL_ADMIN_ID, shared)
@@ -1443,13 +1464,13 @@ WRITE_SHAPES.update({
          _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG, "--quiet"),
     ],
     "gcp-cloud-sql_access-grant": [
-        ("sql", "users", "create", _T(_SA_ID + "@" + _PID + r"\.iam", "<user>"),
-         _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG,
-         "--type=cloud_iam_service_account", "--quiet"),
-        ("projects", "add-iam-policy-binding", _T(_PID, "<sharedProjectId>"),
-         _F("--member", "serviceAccount:" + _SA),
-         _F("--role", r"roles/cloudsql\.client|roles/cloudsql\.instanceUser", "role"),
-         "--condition=None", "--quiet"),
+        _Shape("sql", "users", "create", _T(_SA_ID + "@" + _PID + r"\.iam", "<user>"),
+               _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG,
+               "--type=cloud_iam_service_account", "--quiet", check=_not_platform_account),
+        _Shape("projects", "add-iam-policy-binding", _T(_PID, "<sharedProjectId>"),
+               _F("--member", "serviceAccount:" + _SA),
+               _F("--role", r"roles/cloudsql\.client|roles/cloudsql\.instanceUser", "role"),
+               "--condition=None", "--quiet", check=_not_platform_account),
     ],
 
     # aleogr-registry-gcp-artifact-registry
@@ -1832,8 +1853,9 @@ def _gcloud_refused(rest):
     - `sql export` and `sql import` (a database's data written out, or written over):
       the one copy of gcp-cloud-sql_database-remove is an exception of always_refused
       (REMOVALS), not of this function;
-    - `execute-sql` among the first five words (`sql instances execute-sql`: SQL run
-      inside the shared instance through the Data API): no skill writes with it; the
+    - `execute-sql` anywhere among the words (`sql instances execute-sql`: SQL run
+      inside the shared instance through the Data API, wherever flags written with
+      their values apart push the word): no skill writes with it; the
       two reads of the db plugin's command are exceptions of read_refusal
       (GUARDED_READS), not of this function;
     - `remove-iam-policy-binding`, except with exactly one `--member`, `allUsers` or
@@ -1882,7 +1904,7 @@ def _gcloud_refused(rest):
         return "gcloud ... set-password"
     if words[:2] in (["sql", "export"], ["sql", "import"]):
         return "gcloud sql %s" % words[1]
-    if "execute-sql" in lead:
+    if "execute-sql" in words:
         return "gcloud sql instances execute-sql"
     for a in rest:
         if not a.startswith("-"):
@@ -2729,7 +2751,8 @@ def sql_answer(completed):
     A command that failed is told by the words of its error, never by rows it may have
     printed. One that exited 0 is read from the JSON of its standard output alone (the
     impersonation's warning is on the error output): a `status`, a message that is not
-    `INFO`, no `results`, not exactly one entry in it, or an entry without `columns`
+    `INFO`, no `results`, not exactly one entry in it, an entry with a `status` of its
+    own or a `partialResult` that is set (rows cut short), or an entry without `columns`
     (a write's empty entry) is `statement`. Nothing of what the command printed is
     returned but the rows of a read that worked."""
     code, out, err = completed[0], completed[1] or "", completed[2] or ""
@@ -2762,6 +2785,8 @@ def sql_answer(completed):
     entry = results[0]
     if not isinstance(entry, dict):
         return None, "unreadable"
+    if "status" in entry or entry.get("partialResult"):
+        return None, "statement"
     if "columns" not in entry:
         return None, "statement"
     rows = _sql_rows(entry)
