@@ -1,0 +1,50 @@
+# No administrator, the instance running with its Data API never set: the five pieces are made
+# in order, then everything is read again and the SQL read says the user is a member.
+CALLED ^config get-value account$
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-ab12 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --project=aleogr-shared-ab12 --format=json$
+CALLED ^iam service-accounts keys list --iam-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --managed-by=user --project=aleogr-shared-ab12 --format=json$
+CALLED ^projects get-iam-policy aleogr-shared-ab12 --format=json$
+CALLED ^iam service-accounts get-iam-policy aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --project=aleogr-shared-ab12 --format=json$
+CALLED ^sql users list --instance=aleogr-shared --project=aleogr-shared-ab12 --format=json$
+NOT_CALLED ^sleep
+CALLED ^sql operations list --instance=aleogr-shared --project=aleogr-shared-ab12 --filter=status!=DONE --limit=10 --format=value\(operationType,status\)$
+OUTPUT "status": "updated"
+OUTPUT "state": "ready",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "running",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^Made the account of the platform's database administrator, with no key\.$
+OUTPUT ^The platform's database administrator may now log in to the shared instance \(roles/cloudsql\.instanceUser\)\.$
+OUTPUT ^The account that runs this tooling may now act as the platform's database administrator \(roles/iam\.serviceAccountTokenCreator\)\.$
+OUTPUT ^Turned on the Data API of the shared instance\.$
+OUTPUT ^Made the administrator's database user, a member of cloudsqlsuperuser\.$
+OUTPUT ^The platform's database administrator is ready: its database user is a member of cloudsqlsuperuser\.$
+ORDER ^sql users create >> ^sql users list
+CALLED ^iam service-accounts create aleogr-shared-sql-admin --project=aleogr-shared-ab12 --display-name=aleogr shared SQL admin --quiet$
+AT_MOST 1 ^iam service-accounts create
+CALLED ^projects add-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.instanceUser --condition=None --quiet$
+AT_MOST 1 ^projects add-iam-policy-binding
+CALLED ^iam service-accounts add-iam-policy-binding aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --project=aleogr-shared-ab12 --member=user:owner@example\.com --role=roles/iam\.serviceAccountTokenCreator --quiet$
+AT_MOST 1 ^iam service-accounts add-iam-policy-binding
+CALLED ^sql instances patch aleogr-shared --project=aleogr-shared-ab12 --data-api-access=ALLOW_DATA_API --quiet$
+AT_MOST 1 ^sql instances patch
+CALLED ^sql users create aleogr-shared-sql-admin@aleogr-shared-ab12\.iam --instance=aleogr-shared --project=aleogr-shared-ab12 --type=cloud_iam_service_account --database-roles=cloudsqlsuperuser --quiet$
+AT_MOST 1 ^sql users create
+ORDER ^iam service-accounts create >> ^projects add-iam-policy-binding
+ORDER ^projects add-iam-policy-binding >> ^iam service-accounts add-iam-policy-binding
+ORDER ^iam service-accounts add-iam-policy-binding >> ^sql instances patch
+ORDER ^sql instances patch >> ^sql users create
+# Every SQL call is the first read, whole: as many exact calls as calls in all.
+COUNT 1 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, CASE WHEN a\.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid\(a\.grantee\) END AS grantee, a\.privilege_type AS privilege, pg_has_role\(current_user, 'cloudsqlsuperuser', 'member'\) AS admin FROM pg_database d CROSS JOIN LATERAL aclexplode\(COALESCE\(d\.datacl, acldefault\('d', d\.datdba\)\)\) a ORDER BY 1, 3, 4$
+AT_MOST 1 execute-sql
+ORDER ^sql users create >> execute-sql
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

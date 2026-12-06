@@ -1,0 +1,38 @@
+# The administrator made and the instance stopped, its Data API on: nothing to make, and the
+# user is not read (nothing starts the instance).
+CALLED ^config get-value account$
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-ab12 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --project=aleogr-shared-ab12 --format=json$
+CALLED ^iam service-accounts keys list --iam-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --managed-by=user --project=aleogr-shared-ab12 --format=json$
+CALLED ^projects get-iam-policy aleogr-shared-ab12 --format=json$
+CALLED ^iam service-accounts get-iam-policy aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --project=aleogr-shared-ab12 --format=json$
+ORDER ^config get-value account >> ^sql instances describe
+ORDER ^sql instances describe >> ^iam service-accounts describe
+ORDER ^iam service-accounts describe >> ^iam service-accounts keys list
+ORDER ^iam service-accounts keys list >> ^projects get-iam-policy
+ORDER ^projects get-iam-policy >> ^iam service-accounts get-iam-policy
+NOT_CALLED ^sql (users|operations) list
+NOT_CALLED ^sleep
+OUTPUT "status": "unchanged"
+OUTPUT "state": "ready, its database user not read",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "stopped",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^The platform's database administrator is made: its account, its role to log in and the right of the account that runs this tooling to act as it\.$
+OUTPUT ^The administrator's database user was not read: the shared instance is stopped\.$
+OUTPUT_NOT Data API
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+NOT_CALLED ^sql users create
+NOT_CALLED execute-sql|--sql|--impersonate-service-account
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

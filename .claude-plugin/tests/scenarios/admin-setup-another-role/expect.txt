@@ -1,0 +1,25 @@
+# The administrator holds another role on the shared project: nothing is changed, no SQL is run.
+NOT_CALLED ^sleep
+OUTPUT "status": "blocked"
+OUTPUT "state": "needs attention",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \["another role"\],$
+OUTPUT "instanceState": "running",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^The platform's database administrator holds on the shared project a role this tooling does not give it, or its role to log in under a condition\. Nothing was changed\.$
+OUTPUT "reason": "needs attention"
+NOT_CALLED ^(iam service-accounts (create|add-iam-policy-binding)|projects add-iam-policy-binding|sql (instances patch|users create))
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+NOT_CALLED ^sql users create
+NOT_CALLED execute-sql|--sql|--impersonate-service-account
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
