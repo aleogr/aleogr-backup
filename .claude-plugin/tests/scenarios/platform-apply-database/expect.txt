@@ -12,3 +12,8 @@ OUTPUT about R\$ 50 per month while stopped
 OUTPUT GitHub secrets
 OUTPUT [Nn]othing to do
 OUTPUT "status": "created"
+# The platform's database administrator (stage 6.2a): its step, after the copies', and its row.
+OUTPUT ^gcp-cloud-sql_admin-setup: updated$
+CALLED ^iam service-accounts create aleogr-shared-sql-admin --project=aleogr-shared-zz99 
+NOT_CALLED ^sql users create|execute-sql|^sql instances patch .*--data-api-access
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

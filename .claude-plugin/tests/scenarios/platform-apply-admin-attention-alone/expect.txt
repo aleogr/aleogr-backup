@@ -1,0 +1,23 @@
+# The administrator has a key and nothing else is to be made: with confirm=yes the run
+# makes nothing and ends pending, with the skill's own line and its own item. It never
+# asks for a confirmation that would make nothing, and never changes the administrator.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+OUTPUT ^\| database admin \| needs attention \| fix by hand \|$
+OUTPUT ^The platform's database administrator has a key, which this tooling never makes\. Nothing was changed\.$
+OUTPUT "item": "database admin", "reason": "needs attention"
+OUTPUT "status": "pending"
+OUTPUT_NOT ^gcp-cloud-sql_admin-setup:
+OUTPUT_NOT "item": "confirm"
+OUTPUT_NOT 0123456789abcdef
+NOT_CALLED execute-sql|--impersonate-service-account
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT aleogr-shared-sql-admin|owner@|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

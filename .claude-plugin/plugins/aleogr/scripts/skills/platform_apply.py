@@ -1,6 +1,6 @@
 """platform-apply: create what platform-plan lists as missing, in a fixed order (the shared
 project, its APIs, the budget alert, the database switch, the database instance, the copies
-bucket, then the login of the organization and the secret of the DNS key, each as far as a
+bucket, the platform's database administrator, then the login of the organization and the secret of the DNS key, each as far as a
 command can),
 under one confirmation, and end with a plan that proves it.
 
@@ -17,7 +17,7 @@ two tries of gcp_secret-setup after an enable of this run.
 
 Layout, by the SKILL.md's steps: step_2() (the plan), step_3() (the confirmation),
 step_4() (one method per sub-step: step_4_1 ... step_4_7, with step_4_5b, the copies bucket,
-right after the instance's), step_5() (the last plan), and answer(), which builds the lines
+and step_4_5c, the database administrator, right after the instance's), step_5() (the last plan), and answer(), which builds the lines
 and the block of every ending.
 
 The copies bucket (stage 6.1c-1): gcp-cloud-sql_copies-setup in mode=apply, under the same
@@ -26,6 +26,15 @@ instance did not exist yet) or update (a role of the instance's account is missi
 has no cost line; the answer says COPIES_LINE whenever the run made it. A bucket that needs
 attention is never made or changed: the run does not count it, and its item is the skill's
 own.
+
+The platform's database administrator (stage 6.2a): gcp-cloud-sql_admin-setup in mode=apply,
+right after the copies and under the same confirmation, when the first plan's row `database
+admin` says create (it is missing, or the instance did not exist yet) or update (a piece is
+missing). Any ending of it but `updated` and `unchanged` stops the run. It has no cost and
+no cost line, and this module never starts the instance for it: with the instance stopped
+that skill makes the account and its two bindings, and the run ends well. An administrator
+that needs attention is treated as a copies bucket that does (PP.Reads.attention serves
+both): never made or changed, not counted, its item the skill's own.
 
 A run in more than one command (docs/plans/2026-11-27-scripts-step-3-design.md): before
 each step after the first of a command, when the step limit has passed, and when a
@@ -230,6 +239,7 @@ STEPS = (
     ("database switch", DB, "gcp-cloud-sql_instance-switch-setup"),
     ("database instance", DB, "gcp-cloud-sql_instance-create"),
     ("copies", DB, "gcp-cloud-sql_copies-setup"),
+    ("database admin", DB, "gcp-cloud-sql_admin-setup"),
     ("login", CLOUD, "gcp_login-setup"),
     ("dns", CLOUD, "gcp_secret-setup"),
 )
@@ -759,22 +769,23 @@ class Apply(object):
             self.end(self.final_status("unchanged"), [], nothing=True)
         if self.nothing_to_make(p) and not self.needs_resume(p):
             # The rows with an action are a stored key that could not be checked, or a
-            # copies bucket that needs attention: nothing to make, with or without
-            # confirm=yes.
+            # copies bucket or a database administrator that needs attention: nothing to
+            # make, with or without confirm=yes.
             self.end("pending", self.unmade_items(p, [x for x in p.items if x[2] != NONE]))
 
     def unmade(self, plan, row):
         """A row with an action that this run never makes: the stored key that could not
-        be checked, the copies bucket that needs attention."""
+        be checked, the copies bucket or the database administrator that needs
+        attention."""
         return ((row[0] == "dns" and plan.reads.key_not_checked)
-                or (row[0] == "copies" and plan.reads.copies_attention))
+                or row[0] in plan.reads.attention)
 
     def unmade_items(self, plan, rows):
         """The items of rows left: an unmade row's own, any other's the confirmation."""
         out = []
         for x in rows:
-            if x[0] == "copies" and plan.reads.copies_attention:
-                found = PP.copies_pending(plan.reads)
+            if x[0] in plan.reads.attention:
+                found = PP.attention_pending(plan.reads, x[0])
             elif x[0] == "dns" and plan.reads.key_not_checked:
                 found = [item("dns", PP.DNS_KEY_NOT_CHECKED_HOW)]
             else:
@@ -823,6 +834,8 @@ class Apply(object):
         self.step_4_5()
         if p.action("copies") in (PP.CREATE, PP.UPDATE):
             self.step_4_5b()
+        if p.action("database admin") in (PP.CREATE, PP.UPDATE):
+            self.step_4_5c()
         if p.action("login") != NONE and self.carry["login"] is None:
             self.step_4_6()
         self.step_4_7()
@@ -991,6 +1004,19 @@ class Apply(object):
         if _status(r) not in ("updated", "unchanged"):
             self.stop(skill, r)
 
+    def step_4_5c(self):
+        """The platform's database administrator, after the copies: made when missing (or
+        when the instance did not exist at the plan), or given its missing pieces; never
+        changed when it needs attention (the skill ends blocked). Nothing here starts the
+        instance: with it stopped the skill makes what it can and ends `updated`."""
+        skill = "gcp-cloud-sql_admin-setup"
+        pid = self.due_project_id(skill)
+        self.check_step(skill)
+        r = self.call(skill, PP.admin_args(self.values, pid, "apply"))
+        self.ran(skill, r)
+        if _status(r) not in ("updated", "unchanged"):
+            self.stop(skill, r)
+
     def relayed(self, r):
         """The create's sentences as it wrote them, without its two cost sentences (this
         skill's cost line says it): the first is its cause, which a failed create's `how`
@@ -1101,8 +1127,8 @@ class Apply(object):
         left = [x for x in acting if not (x[0] == "login" and login_ran)
                 and not (x[0] == "dns" and dns_stands)]
         if left:
-            # A stored key that could not be checked, or a copies bucket that needs
-            # attention, is nothing this run can make: its own item, never this command.
+            # A stored key that could not be checked, or a copies bucket or a database
+            # administrator that needs attention, is nothing this run can make: its own item, never this command.
             self.end("pending", self.unmade_items(p, left))
         if dns_stands:
             # The key is not ready: the run is pending, whatever it created, until the

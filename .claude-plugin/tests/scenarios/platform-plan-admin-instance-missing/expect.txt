@@ -1,0 +1,24 @@
+# The shared instance does not exist: the administrator is not read (step 9 has the
+# condition of the copies' step). Its row waits as the copies' row does, word for word,
+# and both are made after the instance; the cost line is the instance's.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+NOT_CALLED ^iam service-accounts (describe|get-iam-policy) aleogr-shared-sql-admin
+NOT_CALLED ^iam service-accounts keys
+NOT_CALLED ^projects get-iam-policy aleogr-shared-zz99 --format=json
+NOT_CALLED ^storage buckets
+NOT_CALLED execute-sql|--impersonate-service-account
+OUTPUT ^\| database instance \| missing \| create \|$
+OUTPUT ^\| copies \| not checked, will be checked after the instance exists \| create \|$
+OUTPUT ^\| database admin \| not checked, will be checked after the instance exists \| create \|$
+OUTPUT ^3 items need changes: /aleogr:platform-apply confirm=yes creates them\.$
+OUTPUT ^Cost: the database instance has a fixed cost of about R\$ 50 per month while stopped, from its creation\.$
+OUTPUT "status": "would-update"
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

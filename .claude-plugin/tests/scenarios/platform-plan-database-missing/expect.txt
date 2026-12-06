@@ -4,3 +4,5 @@ OUTPUT database switch
 OUTPUT database instance
 OUTPUT fixed cost of about R\$ 50 per month while stopped
 OUTPUT "status": "would-update"
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| not checked, will be checked after the instance exists \| create \|$

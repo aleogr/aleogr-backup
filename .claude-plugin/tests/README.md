@@ -393,6 +393,28 @@ last component is never removed: the sentence no longer points at part 6.1c) and
 `environment=dev remove=yes` takes the environment out; the sentence names the three uses of
 `remove`).
 
+**The scenarios of stage 6.2a** (the way to run SQL and the read of the grants; `passed %s, failed 0, not
+converted 8`: the eight of before). The new skill `gcp-cloud-sql_admin-setup`, the `admin-setup-*`
+(18: the administrator missing in a plan, made with the instance stopped, three writes, and
+running, five; a binding retried; the SQL read refused after a new permission, then answered, and
+still refused, which is `updated` and never `failed`; ready, stopped and running, with the Data
+API off; incomplete; a key, another role, another member, a user that is not a member or is
+built-in; a statement refused with exit 0; no account). Every one pins that nothing is deleted,
+no binding removed, no key made, and no `--sql` run but the first read, and that the answer holds
+no `@`, no shared id and no account. The `database-describe-grants-*` (12: a new database, open,
+as PostgreSQL makes it; as the tooling makes it; one account lacking `CREATE`; another grantee,
+another owner, `PUBLIC` creating in the schema, no row at all; the administrator not ready, with
+a fictitious address planted in Google's error and pinned absent; the Data API off; a statement
+refused; the second read failing; a person's address as a grantee, never printed). The answer file of a SQL read is chosen by its database, which
+comes before the text in the command: `sql_instances_execute-sql_<instance>_--project=<id>_--database=<db>.txt`.
+The 21 older scenarios whose instance runs and whose database exists gained the two answers. The
+orchestrators: the `platform-plan-admin-*` (8) and `platform-apply-admin-*` (4: made stopped and
+running, attention alone, attention with the copies missing), with the row `database admin` and
+the administrator's answers added to every older `platform-plan-*` and `platform-apply-*`; and the
+`project-plan-database-grants-*` (5: open, a component that cannot use it, attention, not read, as
+made). Two are also written for a model: `platform-plan-admin-missing` and
+`project-plan-database-grants-open`.
+
 **The guard is not run by the direct mode.** The plugin `aleogr` has three hooks
 (`hooks/hooks.json`, over `scripts/guard.py`; `docs/DESIGN.md` section 13.1), which Claude
 Code runs, not a plugin's command: the direct mode runs no hook, and the guard's rules are
@@ -555,7 +577,13 @@ with their write neighbours, in `test_writes.py` and `test_refusals.py`; `TestEn
 of `test_tenants.py`, for `project-declare environment=dev remove=yes`; `confirmRemove` with an
 environment in `test_project_apply.py`), 2668 tests at the end of stage 6.1c-2, with the fixes
 of its review (the roles removed last, `TestTheRolesGoLast`, and the evidence of a stopped
-instance, `TestTheEvidence`):
+instance, `TestTheEvidence`); and, for the way to run SQL and the read of the grants
+(`test_gcp_cloud_sql_admin_setup.py`; the three guarded reads, the refusal of `execute-sql` in any
+other shape and the administrator's five writes in `test_refusals.py` and `test_writes.py`;
+`sql_answer`, one test per fixed word, in `test_common.py`; the guard's new word in
+`test_guard.py`; the judgement of the grants in `test_gcp_cloud_sql_database_describe.py`; the row
+`database admin` in `test_platform_plan.py` and `test_platform_apply.py`; the lines of the grants
+in `test_project_plan.py`), 2855 tests at the end of the build of stage 6.2a:
 
 ```
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .claude-plugin/tests/unit

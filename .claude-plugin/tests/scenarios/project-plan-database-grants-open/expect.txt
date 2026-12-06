@@ -1,0 +1,29 @@
+# Stage 6.2a: PUBLIC holds CONNECT and TEMPORARY on the database: one line says it is open
+# to the other projects. The row database, the outputs and the status are unchanged.
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
+COUNT 2 ^sql instances execute-sql
+OUTPUT The database demo_dev is open to the other projects of the shared instance\.
+OUTPUT_NOT cannot use the database demo_dev\.
+OUTPUT_NOT The database demo_dev needs attention:
+OUTPUT_NOT The grants of the database demo_dev were not read|Run /aleogr:platform-plan: the platform's database administrator
+OUTPUT_NOT which this tooling does not give|not by cloudsqlsuperuser|not by pg_database_owner|not even its owner
+OUTPUT_NOT PUBLIC holds
+OUTPUT "item": "services", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \}\s*$
+OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \}
+OUTPUT nothing to do
+OUTPUT "status": "unchanged"
+OUTPUT_NOT "(grants|open|others)"
+# Every database scenario of the plan: the instance is never started or changed, nothing is
+# created, the nested blocks are input only, and no e-mail of a component nor the shared
+# project id reaches the result block.
+NOT_CALLED instances patch
+NOT_CALLED ^sql (instances (patch|restart|create|delete)|databases create|users create)
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
+NOT_CALLED ^go 
+OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|database-describe|variables-set|setup|ci-setup)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|\.iam"
+OUTPUT "repositoryDatabaseComponents": \["web"\]

@@ -1,0 +1,28 @@
+# The SQL read exits 0 with a status and no results (PostgreSQL refused the statement): the exit
+# code is not the answer, so the user is not read, and PostgreSQL's words are not printed.
+NOT_CALLED ^sleep
+OUTPUT "status": "unchanged"
+OUTPUT "state": "ready, its database user not read",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "running",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": "statement"$
+OUTPUT ^The platform's database administrator is made: its account, its role to log in and the right of the account that runs this tooling to act as it\.$
+OUTPUT ^The administrator's database user was not read: the shared instance did not answer the read\.$
+OUTPUT_NOT Execution failed|pg_has_role|not read yet
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+NOT_CALLED ^sql users create
+# Every SQL call is the first read, whole: as many exact calls as calls in all.
+COUNT 1 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, CASE WHEN a\.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid\(a\.grantee\) END AS grantee, a\.privilege_type AS privilege, pg_has_role\(current_user, 'cloudsqlsuperuser', 'member'\) AS admin FROM pg_database d CROSS JOIN LATERAL aclexplode\(COALESCE\(d\.datacl, acldefault\('d', d\.datdba\)\)\) a ORDER BY 1, 3, 4$
+AT_MOST 1 execute-sql
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

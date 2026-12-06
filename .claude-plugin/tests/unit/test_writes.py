@@ -3293,5 +3293,245 @@ class TestTheReadsOfPart6c2(unittest.TestCase):
                     self.assertIsNotNone(refusal(skill, cmd))
 
 
+# ---------------------------------------------------------------------------
+# Stage 6.2a: the five writes of gcp-cloud-sql_admin-setup (the plan of 6.2a, word for
+# word): the platform's database administrator, its login role, who may impersonate
+# it, the Data API of the instance, and its database user. No SQL write exists.
+
+ADMIN_SKILL = "gcp-cloud-sql_admin-setup"
+ADMIN_SA = "aleogr-shared-sql-admin@%s.iam.gserviceaccount.com" % S
+ADMIN_USER = "aleogr-shared-sql-admin@%s.iam" % S
+ADMIN_CREATE = ["gcloud", "iam", "service-accounts", "create", "aleogr-shared-sql-admin",
+                "--project=" + S, "--display-name=aleogr shared SQL admin", "--quiet"]
+ADMIN_ROLE = g("projects add-iam-policy-binding %s --member=serviceAccount:%s "
+               "--role=roles/cloudsql.instanceUser --condition=None --quiet" % (S, ADMIN_SA))
+ADMIN_IMPERSONATE = g("iam service-accounts add-iam-policy-binding %s --project=%s "
+                      "--member=user:demo-user@example.com "
+                      "--role=roles/iam.serviceAccountTokenCreator --quiet" % (ADMIN_SA, S))
+ADMIN_IMPERSONATE_SA = (ADMIN_IMPERSONATE[:6] + ["--member=serviceAccount:" + CI_SA]
+                        + ADMIN_IMPERSONATE[7:])
+DATA_API = g("sql instances patch aleogr-shared --project=%s "
+             "--data-api-access=ALLOW_DATA_API --quiet" % S)
+ADMIN_USER_CREATE = g("sql users create %s --instance=aleogr-shared --project=%s "
+                      "--type=cloud_iam_service_account --database-roles=cloudsqlsuperuser "
+                      "--quiet" % (ADMIN_USER, S))
+ADMIN_WRITES = [ADMIN_CREATE, ADMIN_ROLE, ADMIN_IMPERSONATE, ADMIN_IMPERSONATE_SA, DATA_API,
+                ADMIN_USER_CREATE]
+OTHER_S = "aleogr-shared-yy88"
+
+
+class TestTheWritesOfTheSqlAdministrator(unittest.TestCase):
+    def test_the_golden_commands(self):
+        self.assertEqual(len(common.WRITE_SHAPES[ADMIN_SKILL]), 5)
+        self.assertEqual(common.WRITE_TOOLS[ADMIN_SKILL], "gcloud")
+        for cmd in ADMIN_WRITES:
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertIsNone(refusal(ADMIN_SKILL, cmd))
+                self.assertIsNone(common.always_refused(cmd, ADMIN_SKILL))
+                # A write is no read, of any command.
+                for plugin in (None, "aleogr", "aleogr-db-gcp-cloud-sql"):
+                    self.assertIsNotNone(common.read_refusal(cmd, plugin))
+
+    def test_the_names_built_by_the_module_are_the_shapes(self):
+        self.assertEqual(common.sql_admin_account(S), ADMIN_SA)
+        self.assertEqual(common.sql_admin_user(S), ADMIN_USER)
+        self.assertEqual(ADMIN_CREATE[4], common.SQL_ADMIN_ID)
+
+    def test_the_account_that_runs_the_tooling_is_given_hidden(self):
+        hidden = (ADMIN_IMPERSONATE[:6]
+                  + [common.Hidden("--member=user:demo-user@example.com",
+                                   "--member=<the account that runs this>")]
+                  + ADMIN_IMPERSONATE[7:])
+        self.assertIsNone(refusal(ADMIN_SKILL, hidden))
+        shown = common.show_command(hidden)
+        self.assertNotIn("example.com", shown)
+        self.assertIn("--member=<the account that runs this>", shown)
+
+    def test_another_shape_is_refused(self):
+        c, r, i, d, u = ADMIN_CREATE, ADMIN_ROLE, ADMIN_IMPERSONATE, DATA_API, ADMIN_USER_CREATE
+        refused = [
+            # the account
+            c[:4] + ["aleogr-shared-sql-other"] + c[5:], c[:4] + ["demo-web"] + c[5:],
+            c[:-1], c + ["--async"], c[:6] + ["--display-name=other"] + c[7:],
+            c[:5] + [c[6], c[5]] + c[7:],
+            ["gcloud", "iam", "service-accounts", "delete", ADMIN_SA, "--project=" + S,
+             "--quiet"],
+            ["gcloud", "iam", "service-accounts", "keys", "create", "key.json",
+             "--iam-account=" + ADMIN_SA],
+            # its login role: another role, a condition, another account, another project
+            r[:5] + ["--role=roles/cloudsql.client"] + r[6:],
+            r[:5] + ["--role=roles/cloudsql.admin"] + r[6:],
+            r[:5] + ["--role=roles/cloudsql.editor"] + r[6:],
+            r[:5] + ["--role=roles/owner"] + r[6:],
+            r[:5] + ["--role=roles/iam.serviceAccountTokenCreator"] + r[6:],
+            r[:6] + ["--condition=expression=true,title=x"] + r[7:],
+            r[:6] + ["--condition-from-file=c.json"] + r[7:], r[:6] + r[7:],
+            r[:4] + ["--member=serviceAccount:" + CI_SA] + r[5:],
+            r[:4] + ["--member=serviceAccount:" + SWITCH_SA] + r[5:],
+            r[:4] + ["--member=user:demo-user@example.com"] + r[5:],
+            r[:4] + ["--member=allUsers"] + r[5:],
+            r[:3] + [OTHER_S] + r[4:], r[:3] + [P] + r[4:],
+            r[:4] + ["--member=serviceAccount:aleogr-shared-sql-admin@%s"
+                     ".iam.gserviceaccount.com" % OTHER_S] + r[5:],
+            r[:-1], r + ["--all"], ["gcloud", "organizations"] + r[2:],
+            ["gcloud", "projects", "remove-iam-policy-binding"] + r[3:],
+            # who may impersonate it: another account, everyone, another role
+            i[:4] + [CI_SA] + i[5:], i[:4] + [SWITCH_SA] + i[5:],
+            i[:4] + ["aleogr-shared-sql-admin@%s.iam.gserviceaccount.com" % OTHER_S] + i[5:],
+            i[:5] + ["--project=" + OTHER_S] + i[6:],
+            i[:6] + ["--member=allUsers"] + i[7:],
+            i[:6] + ["--member=allAuthenticatedUsers"] + i[7:],
+            i[:6] + ["--member=group:team@example.com"] + i[7:],
+            i[:6] + ["--member=domain:example.com"] + i[7:],
+            i[:6] + ["--member=demo-user@example.com"] + i[7:],
+            i[:6] + ["--member=user:demo-user@example.com",
+                     "--member=user:other-user@example.com"] + i[7:],
+            i[:7] + ["--role=roles/iam.serviceAccountUser"] + i[8:],
+            i[:7] + ["--role=roles/iam.serviceAccountAdmin"] + i[8:],
+            i[:7] + ["--role=roles/iam.serviceAccountKeyAdmin"] + i[8:],
+            i[:7] + ["--role=roles/owner"] + i[8:],
+            i[:-1], i + ["--condition=None"], i[:5] + [i[6], i[5]] + i[7:],
+            ["gcloud", "iam", "service-accounts", "remove-iam-policy-binding"] + i[4:],
+            ["gcloud", "iam", "service-accounts", "set-iam-policy", ADMIN_SA, "p.json"],
+            # the Data API: only on, never with the instance's switch
+            d[:5] + ["--data-api-access=DISALLOW_DATA_API"] + d[6:],
+            d[:5] + ["--data-api-access=allow_data_api"] + d[6:],
+            d[:5] + ["--activation-policy=ALWAYS", "--data-api-access=ALLOW_DATA_API"] + d[6:],
+            d[:6] + ["--activation-policy=ALWAYS"] + d[6:],
+            d[:6] + ["--activation-policy=NEVER"] + d[6:],
+            d[:5] + ["--activation-policy=ALWAYS"] + d[6:],
+            d[:5] + ["--activation-policy=NEVER"] + d[6:],
+            d[:6] + ["--async"] + d[6:], d[:-1], d[:5] + d[6:],
+            d[:6] + ["--no-deletion-protection"] + d[6:],
+            d[:6] + ["--database-flags=cloudsql.iam_authentication=off"] + d[6:],
+            d[:6] + ["--authorized-networks=0.0.0.0/0"] + d[6:],
+            d[:4] + [d[5], d[4]] + d[6:], ["gcloud", "beta"] + d[1:],
+            # its database user: the administrator's only, with that one role
+            u[:8] + ["--database-roles=postgres"] + u[9:],
+            u[:8] + ["--database-roles=cloudsqlsuperuser,postgres"] + u[9:],
+            u[:8] + ["--database-roles=cloudsqladmin"] + u[9:],
+            u[:8] + ["--database-roles="] + u[9:],
+            u[:8] + ["--database-roles=cloudsqlsuperuser",
+                     "--database-roles=postgres"] + u[9:],
+            u[:4] + ["demo-web@%s.iam" % P] + u[5:],
+            u[:4] + ["demo-web@%s.iam" % S] + u[5:],
+            u[:4] + ["aleogr-shared-sql-switch@%s.iam" % S] + u[5:],
+            u[:4] + ["aleogr-shared-sql-admin@%s.iam" % OTHER_S] + u[5:],
+            u[:4] + ["aleogr-shared-sql-admin"] + u[5:], u[:4] + ["postgres"] + u[5:],
+            u[:4] + [ADMIN_SA] + u[5:], u[:6] + ["--project=" + OTHER_S] + u[7:],
+            u[:7] + ["--type=cloud_iam_user"] + u[8:], u[:7] + ["--type=built_in"] + u[8:],
+            u[:7] + u[8:], u[:-1], u + ["--password=x"], u + ["--async"],
+            u[:5] + [u[6], u[5]] + u[7:],
+            ["gcloud", "sql", "users", "delete"] + u[4:7] + ["--quiet"],
+            ["gcloud", "sql", "users", "set-password"] + u[4:7],
+            # what the administrator's skill never does
+            g("sql instances patch aleogr-shared --project=%s --activation-policy=ALWAYS "
+              "--async --quiet" % S),
+            STOP,
+            g("sql databases create demo_dev --instance=aleogr-shared --project=%s --quiet"
+              % S),
+        ]
+        for cmd in refused:
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertIsNotNone(refusal(ADMIN_SKILL, cmd))
+
+    def test_the_user_without_the_role_is_not_this_skill_s(self):
+        # gcp-cloud-sql_access-grant keeps its own shape, without --database-roles; the
+        # administrator's is never made without it.
+        plain = ADMIN_USER_CREATE[:8] + ADMIN_USER_CREATE[9:]
+        self.assertIsNotNone(refusal(ADMIN_SKILL, plain))
+        own = g("sql users create demo-web@%s.iam --instance=aleogr-shared --project=%s "
+                "--type=cloud_iam_service_account --quiet" % (P, S))
+        self.assertIsNone(refusal("gcp-cloud-sql_access-grant", own))
+        self.assertIsNotNone(refusal(ADMIN_SKILL, own))
+
+    def test_database_roles_is_in_no_other_shape(self):
+        component = g("sql users create demo-web@%s.iam --instance=aleogr-shared --project=%s "
+                      "--type=cloud_iam_service_account --database-roles=cloudsqlsuperuser "
+                      "--quiet" % (P, S))
+        for skill in EVERY_SKILL + ["project-apply", "platform-apply"]:
+            with self.subTest(skill=skill):
+                self.assertIsNotNone(refusal(skill, component) if skill
+                                     else common.write_refusal(skill, component))
+                if skill != ADMIN_SKILL:
+                    self.assertIsNotNone(
+                        common.write_refusal(skill, ADMIN_USER_CREATE, root=DB))
+
+    def test_another_skill_never_makes_them(self):
+        # No write of the administrator is a write of another skill: its login role is,
+        # as words, one of the two roles gcp-cloud-sql_access-grant gives an account on
+        # the shared project, and that skill is refused the platform's own accounts.
+        for skill in EVERY_SKILL + ["project-apply", "platform-apply"]:
+            if skill == ADMIN_SKILL:
+                continue
+            for cmd in ADMIN_WRITES:
+                with self.subTest(skill=skill, cmd=" ".join(cmd)):
+                    self.assertIsNotNone(common.write_refusal(skill, cmd, root=DB))
+
+    def test_access_grant_is_refused_the_platform_s_accounts(self):
+        """gcp-cloud-sql_access-grant makes a user with no database role and gives
+        roles/cloudsql.client: never to the administrator or to the instance's switch,
+        whatever project their address names."""
+        skill = "gcp-cloud-sql_access-grant"
+        for account_id in ("aleogr-shared-sql-admin", "aleogr-shared-sql-switch"):
+            for pid in (S, OTHER_S, P):
+                user = g("sql users create %s@%s.iam --instance=aleogr-shared --project=%s "
+                         "--type=cloud_iam_service_account --quiet" % (account_id, pid, S))
+                cmds = [user] + [
+                    g("projects add-iam-policy-binding %s --member=serviceAccount:%s@%s"
+                      ".iam.gserviceaccount.com --role=%s --condition=None --quiet"
+                      % (S, account_id, pid, role))
+                    for role in ("roles/cloudsql.client", "roles/cloudsql.instanceUser")]
+                for cmd in cmds:
+                    with self.subTest(cmd=" ".join(cmd)):
+                        self.assertIsNotNone(common.write_refusal(skill, cmd, root=DB))
+        # A component's account is given them as before, also one whose id only holds
+        # the platform's.
+        for account_id in ("demo-web", "aleogr-shared-sql-admin2", "x-aleogr-shared-sql-admin"):
+            user = g("sql users create %s@%s.iam --instance=aleogr-shared --project=%s "
+                     "--type=cloud_iam_service_account --quiet" % (account_id, P, S))
+            role = g("projects add-iam-policy-binding %s --member=serviceAccount:%s@%s"
+                     ".iam.gserviceaccount.com --role=roles/cloudsql.client --condition=None "
+                     "--quiet" % (S, account_id, P))
+            for cmd in (user, role):
+                with self.subTest(cmd=" ".join(cmd)):
+                    self.assertIsNone(common.write_refusal(skill, cmd, root=DB))
+        # The administrator's own role is still its own skill's write.
+        self.assertIsNone(common.write_refusal(ADMIN_SKILL, ADMIN_ROLE, root=DB))
+        self.assertIsNone(common.write_refusal(ADMIN_SKILL, ADMIN_USER_CREATE, root=DB))
+
+    def test_it_makes_no_write_of_another_skill(self):
+        for other, cmds in ALLOWED.items():
+            for cmd in cmds:
+                with self.subTest(other=other, cmd=" ".join(cmd)):
+                    self.assertIsNotNone(refusal(ADMIN_SKILL, cmd))
+
+    def test_who_may_let_an_account_be_impersonated(self):
+        for skill in EVERY_SKILL:
+            for cmd in (ADMIN_IMPERSONATE, ADMIN_IMPERSONATE_SA):
+                why = common.write_refusal(skill, cmd, root=DB)
+                self.assertEqual(why is None, skill == ADMIN_SKILL, skill)
+
+    def test_no_sql_write_exists(self):
+        """`execute-sql` is in no write shape, and a statement is refused for every skill."""
+        def literals(shape):
+            items = shape.items if isinstance(shape, common._Shape) else shape
+            return [x for x in items if isinstance(x, str)]
+        for skill, shapes in common.WRITE_SHAPES.items():
+            for shape in shapes:
+                self.assertNotIn("execute-sql", literals(shape), skill)
+        for skill, (_tool, shapes) in common.REMOVALS.items():
+            for shape in shapes:
+                self.assertNotIn("execute-sql", literals(shape), skill)
+        base = common.sql_read_command(S, "aleogr-shared", "demo_dev", common.SQL_READ_SCHEMA)
+        for text in (common.SQL_READ_SCHEMA, 'REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC',
+                     'GRANT CREATE ON SCHEMA public TO "demo-web@%s.iam"' % P):
+            cmd = base[:-1] + ["--sql=" + text]
+            for skill in EVERY_SKILL + ["project-apply", "platform-apply"]:
+                with self.subTest(skill=skill, text=text):
+                    self.assertEqual(common.write_refusal(skill, cmd, root=DB),
+                                     "gcloud sql instances execute-sql")
+
+
 if __name__ == "__main__":
     unittest.main()

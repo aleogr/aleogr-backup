@@ -1,0 +1,21 @@
+# Closed, both users may connect, but the second has no CREATE on the schema public.
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
+COUNT 2 ^sql instances execute-sql
+OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 0 ?\}
+OUTPUT Account 2: its user lacks CREATE on the schema public\.
+OUTPUT_NOT Account 1: its user lacks
+OUTPUT "account": 1, .*"grants": \{ ?"connect": true, "temporary": true, "create": true ?\}
+OUTPUT "account": 2, .*"grants": \{ ?"connect": true, "temporary": true, "create": false ?\}
+OUTPUT_NOT The grants of the database demo_dev are as this tooling makes them\.
+OUTPUT "status": "unchanged"
+OUTPUT_NOT "status": "failed"
+OUTPUT "databaseExists": true
+# Every scenario of the database skills: the instance is never started, stopped or changed,
+# and the result block holds no e-mail at all (no account address, no user name).
+# Nothing here writes inside a database either.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --password|set-password|--prompt-for-password
+NOT_CALLED GRANT|REVOKE
+NOT_CALLED create|add-iam-policy-binding|set-iam-policy
+RESULT_NOT @

@@ -643,5 +643,270 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(obj["outputs"], {"exists": None})
 
 
+# Stage 6.2a: the answers of `gcloud sql instances execute-sql --format=json`, as the
+# proofs by hand gave them (docs/PROVIDER-FACTS.md, "Seen by hand on 2026-12-06, for
+# stage 6.2"), with fictitious names.
+SQL_SHARED = "aleogr-shared-zz99"
+SQL_ADMIN = "aleogr-shared-sql-admin@%s.iam.gserviceaccount.com" % SQL_SHARED
+SQL_CALLER = "demo-person@example.com"  # fictitious: who ran the command
+SQL_WARNING = ("WARNING: This command is using service account impersonation. All API calls "
+               "will be executed as [%s].\n" % SQL_ADMIN)
+SQL_COMPLETE = {"message": "Execution complete. 1 result set(s) returned.", "severity": "INFO"}
+SQL_ERROR = "ERROR: (gcloud.sql.instances.execute-sql) "
+SQL_FAILED = SQL_ERROR + ("HTTPError 400: Invalid request: Some of your SQL statements failed "
+                          "to execute. Details: pq: ")
+
+
+def sql_done(results, messages=None, **more):
+    """An answer of exit 0: the JSON on the standard output, the impersonation's warning
+    on the error output."""
+    doc = {"messages": [SQL_COMPLETE] if messages is None else messages,
+           "metadata": {"sqlStatementExecutionTime": "0.002s"}}
+    if results is not None:
+        doc["results"] = results
+    doc.update(more)
+    return common.Completed(0, json.dumps(doc, indent=2) + "\n", SQL_WARNING)
+
+
+def sql_error(text):
+    """An answer of exit 1: one ERROR line and no JSON."""
+    return common.Completed(1, "", SQL_WARNING + text + "\n")
+
+
+def sql_entry(names, *rows):
+    entry = {"columns": [{"name": n, "type": "TEXT"} for n in names]}
+    if rows:
+        entry["rows"] = [{"values": [{"value": v} for v in row]} for row in rows]
+    return entry
+
+
+class TestTheNamesOfTheSqlAdministrator(unittest.TestCase):
+    def test_the_names(self):
+        self.assertEqual(common.SQL_ADMIN_ID, "aleogr-shared-sql-admin")
+        self.assertEqual(common.sql_admin_account(SQL_SHARED), SQL_ADMIN)
+        self.assertEqual(common.sql_admin_user(SQL_SHARED),
+                         "aleogr-shared-sql-admin@%s.iam" % SQL_SHARED)
+        self.assertEqual(common.SQL_SYSTEM_DATABASE, "postgres")
+
+    def test_the_two_texts_word_for_word(self):
+        self.assertEqual(
+            common.SQL_READ_DATABASES,
+            "SELECT d.datname AS database, pg_get_userbyid(d.datdba) AS owner, CASE WHEN "
+            "a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, "
+            "a.privilege_type AS privilege, pg_has_role(current_user, 'cloudsqlsuperuser', "
+            "'member') AS admin FROM pg_database d CROSS JOIN LATERAL "
+            "aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a ORDER BY 1, 3, 4")
+        self.assertEqual(
+            common.SQL_READ_SCHEMA,
+            "SELECT n.nspname AS schema, pg_get_userbyid(n.nspowner) AS owner, CASE WHEN "
+            "a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, "
+            "a.privilege_type AS privilege FROM pg_namespace n CROSS JOIN LATERAL "
+            "aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a WHERE n.nspname = "
+            "'public' ORDER BY 3, 4")
+        for text in (common.SQL_READ_DATABASES, common.SQL_READ_SCHEMA):
+            self.assertNotIn(";", text)
+            self.assertFalse(text.startswith("@"))
+            self.assertTrue(text.startswith("SELECT "))
+
+    def test_the_command_of_a_read(self):
+        self.assertEqual(
+            common.sql_read_command(SQL_SHARED, "aleogr-shared", "postgres",
+                                    common.SQL_READ_DATABASES),
+            ["gcloud", "sql", "instances", "execute-sql", "aleogr-shared",
+             "--project=" + SQL_SHARED, "--database=postgres",
+             "--impersonate-service-account=" + SQL_ADMIN, "--format=json",
+             "--sql=" + common.SQL_READ_DATABASES])
+        argv = common.sql_read_command(SQL_SHARED, "aleogr-shared", "demo_dev",
+                                       common.SQL_READ_SCHEMA)
+        self.assertEqual(argv[6:], ["--database=demo_dev",
+                                    "--impersonate-service-account=" + SQL_ADMIN,
+                                    "--format=json", "--sql=" + common.SQL_READ_SCHEMA])
+        # The database comes before the text.
+        self.assertLess(argv.index("--database=demo_dev"),
+                        argv.index("--sql=" + common.SQL_READ_SCHEMA))
+
+    def test_the_commands_built_are_the_reads_of_the_db_command(self):
+        db = "aleogr-db-gcp-cloud-sql"
+        for argv in (common.sql_read_command(SQL_SHARED, "aleogr-shared",
+                                             common.SQL_SYSTEM_DATABASE,
+                                             common.SQL_READ_DATABASES),
+                     common.sql_read_command(SQL_SHARED, "aleogr-shared", "demo_dev",
+                                             common.SQL_READ_SCHEMA)):
+            self.assertIsNone(common.read_refusal(argv, db))
+            self.assertIsNotNone(common.read_refusal(argv))
+
+
+class TestSqlAnswer(unittest.TestCase):
+    """sql_answer is the one reader of an execute-sql answer: rows, or one of SQL_WHYS,
+    and nothing of what Google printed."""
+
+    def test_the_whys(self):
+        self.assertEqual(common.SQL_WHYS, ("administrator", "data api", "stopped", "user",
+                                           "database", "refused", "statement", "unreadable"))
+
+    def why(self, completed, expected):
+        got = common.sql_answer(completed)
+        self.assertEqual(got, (None, expected))
+        self.assertIn(expected, common.SQL_WHYS)
+
+    def test_rows_of_two_columns(self):
+        done = sql_done([sql_entry(["grantee", "privilege"],
+                                   ["PUBLIC", "CONNECT"], ["cloudsqlsuperuser", "CREATE"])])
+        self.assertEqual(common.sql_answer(done), (
+            [{"grantee": "PUBLIC", "privilege": "CONNECT"},
+             {"grantee": "cloudsqlsuperuser", "privilege": "CREATE"}], None))
+
+    def test_every_value_is_text(self):
+        done = sql_done([sql_entry(["database", "admin"], ["demo_dev", "true"])])
+        self.assertEqual(common.sql_answer(done),
+                         ([{"database": "demo_dev", "admin": "true"}], None))
+
+    def test_a_read_with_no_row_has_no_rows_key(self):
+        done = sql_done([sql_entry(["schema", "owner", "grantee", "privilege"])],
+                        messages=[{"message": "Execution complete. 1 result set(s) returned.",
+                                   "severity": "INFO"}])
+        self.assertNotIn('"rows"', done.out)
+        self.assertEqual(common.sql_answer(done), ([], None))
+
+    def test_only_the_standard_output_is_read_on_exit_0(self):
+        entry = sql_entry(["x"], ["1"])
+        self.assertEqual(common.sql_answer(common.Completed(
+            0, json.dumps({"messages": [SQL_COMPLETE], "results": [entry]}),
+            SQL_WARNING + "Failed to impersonate\n")), ([{"x": "1"}], None))
+        # JSON on the error output alone is not an answer.
+        self.why(common.Completed(0, "", json.dumps({"results": [entry]})), "unreadable")
+
+    def test_administrator(self):
+        text = (SQL_ERROR + "PERMISSION_DENIED: Failed to impersonate [%s]. Make sure the "
+                "account that's trying to impersonate it has access to the service account "
+                "itself and the \"roles/iam.serviceAccountTokenCreator\" role. This command "
+                "is authenticated as %s which is the active account specified by the "
+                "[core/account] property.\n- '@type': type.googleapis.com/google.rpc.ErrorInfo"
+                "\n  reason: IAM_PERMISSION_DENIED" % (SQL_ADMIN, SQL_CALLER))
+        done = sql_error(text)
+        self.assertIn(SQL_CALLER, done.err)
+        got = common.sql_answer(done)
+        self.assertEqual(got, (None, "administrator"))
+        # The address of who ran the command is in nothing returned.
+        self.assertNotIn(SQL_CALLER, repr(got))
+        self.assertNotIn("example.com", repr(got))
+
+    def test_data_api(self):
+        self.why(sql_error(
+            SQL_ERROR + "HTTPError 400: Invalid request: The instance doesn't allow using "
+            "ExecuteSql to access this instance. You can allow it by patching the instance "
+            "with {settings: { dataApiAccess: \"ALLOW_DATA_API\" }}."), "data api")
+
+    def test_stopped(self):
+        self.why(sql_error(SQL_ERROR + "HTTPError 409: The instance or operation is not in an "
+                           "appropriate state to handle the request."), "stopped")
+
+    def test_user(self):
+        self.why(sql_error(SQL_FAILED + "password authentication failed for user "
+                           "\"aleogr-shared-sql-admin@%s.iam\"." % SQL_SHARED), "user")
+
+    def test_database(self):
+        self.why(sql_error(SQL_FAILED + "database \"demo_dev\" does not exist."), "database")
+
+    def test_refused(self):
+        self.why(sql_error(SQL_FAILED + "permission denied for database \"demo_dev\"."),
+                 "refused")
+
+    def test_statement_a_status_and_no_results(self):
+        # A statement PostgreSQL refuses after the connection was made: exit 0.
+        self.why(sql_done(None, messages=[], status={
+            "code": 3, "message": "Execution failed. All statements are aborted. Details: "
+                                  "pq: syntax error at or near \"SELEC\""}), "statement")
+        # A status beside rows is still a refusal.
+        self.why(sql_done([sql_entry(["x"], ["1"])], status={"code": 3, "message": "x"}),
+                 "statement")
+
+    def test_statement_a_message_that_is_not_info(self):
+        warning = {"message": "Message: no privileges were granted for \"demo_dev\" - Code: "
+                              "01007", "severity": "WARNING"}
+        self.why(sql_done([{}], messages=[warning, SQL_COMPLETE]), "statement")
+        self.why(sql_done([sql_entry(["x"], ["1"])], messages=[warning, SQL_COMPLETE]),
+                 "statement")
+        self.why(sql_done([sql_entry(["x"], ["1"])], messages=[{"message": "no severity"}]),
+                 "statement")
+
+    def test_statement_no_results_or_not_exactly_one(self):
+        self.why(sql_done(None), "statement")
+        self.why(sql_done([]), "statement")
+        # `SELECT 1 AS x; SELECT 2 AS y`: two entries.
+        self.why(sql_done([sql_entry(["x"], ["1"]), sql_entry(["y"], ["2"])],
+                          messages=[{"message": "Execution complete. 2 result set(s) "
+                                                "returned.", "severity": "INFO"}]),
+                 "statement")
+
+    def test_statement_an_entry_with_a_status(self):
+        # A result entry that carries its own status failed, whatever rows are beside it.
+        entry = sql_entry(["x"], ["1"])
+        entry["status"] = {"code": 3, "message": "pq: boom"}
+        self.why(sql_done([entry]), "statement")
+        self.why(sql_done([dict(sql_entry(["x"], ["1"]), status={})]), "statement")
+        self.why(sql_done([dict(sql_entry(["x"], ["1"]), status=None)]), "statement")
+
+    def test_statement_an_entry_with_a_partial_result(self):
+        # Rows cut short are not the answer of the read.
+        for cut in (True, "true", 1):
+            self.why(sql_done([dict(sql_entry(["x"], ["1"]), partialResult=cut)]), "statement")
+        # A `partialResult` that is not truthy is a whole answer.
+        for whole in (False, None):
+            done = sql_done([dict(sql_entry(["x"], ["1"]), partialResult=whole)])
+            self.assertEqual(common.sql_answer(done), ([{"x": "1"}], None))
+
+    def test_statement_a_write_s_empty_entry(self):
+        # A write gives `{}`: here it is a refusal, a read always has `columns`.
+        self.why(sql_done([{}]), "statement")
+
+    def test_unreadable(self):
+        entry = sql_entry(["a", "b"], ["1", "2"])
+        short = {"columns": entry["columns"], "rows": [{"values": [{"value": "1"}]}]}
+        long = {"columns": entry["columns"],
+                "rows": [{"values": [{"value": "1"}, {"value": "2"}, {"value": "3"}]}]}
+        null = {"columns": entry["columns"],
+                "rows": [{"values": [{"value": "1"}, {"value": None}]}]}
+        absent = {"columns": entry["columns"], "rows": [{"values": [{"value": "1"}, {}]}]}
+        twice = sql_entry(["a", "a"], ["1", "2"])
+        for done in (
+                sql_error(SQL_ERROR + "HTTPError 500: Internal error."),
+                sql_error(""),
+                common.Completed(127, "", "gcloud: command not found\n"),
+                common.Completed(124, "", "gcloud: timed out\n"),
+                common.Completed(0, "", ""),
+                common.Completed(0, "Listed 0 items.\n", ""),
+                common.Completed(0, "[]\n", ""),
+                common.Completed(0, "null\n", ""),
+                common.Completed(0, '"text"\n', ""),
+                sql_done([short]), sql_done([long]), sql_done([null]), sql_done([absent]),
+                sql_done([twice]),
+                sql_done([{"columns": "x"}]), sql_done([{"columns": [{"type": "TEXT"}]}]),
+                sql_done([{"columns": entry["columns"], "rows": "x"}]),
+                sql_done([{"columns": entry["columns"], "rows": [["1", "2"]]}]),
+                sql_done([entry], messages="x"), sql_done("x"), sql_done(["x"]),
+                # The JSON of an answer printed by a command that failed.
+                common.Completed(1, sql_done([entry]).out, "")):
+            with self.subTest(done=done):
+                self.why(done, "unreadable")
+
+    def test_a_failure_is_never_read_as_rows(self):
+        # Exit 1 with a known sentence and a JSON answer beside it: the sentence wins.
+        entry = sql_entry(["x"], ["1"])
+        done = common.Completed(1, json.dumps({"results": [entry]}),
+                                SQL_FAILED + "database \"demo_dev\" does not exist.\n")
+        self.assertEqual(common.sql_answer(done), (None, "database"))
+
+    def test_nothing_of_google_s_text_is_returned(self):
+        secret = "pq: relation \"demo-person@example.com\" does not exist"
+        for done in (sql_error(SQL_ERROR + secret),
+                     sql_done(None, messages=[], status={"code": 3, "message": secret}),
+                     sql_done([{}], messages=[{"message": secret, "severity": "WARNING"}]),
+                     common.Completed(0, secret, secret)):
+            rows, why = common.sql_answer(done)
+            self.assertIsNone(rows)
+            self.assertIn(why, common.SQL_WHYS)
+
+
 if __name__ == "__main__":
     unittest.main()

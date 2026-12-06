@@ -1,6 +1,6 @@
 # platform-apply-continue-instance-create, except that in the second command the create's
-# own check (the 18th describe: the plan's 16th and the copies bucket's 17th come before
-# it) reads the instance as missing, a read that lags behind the creation, while the plan
+# own check (the 19th describe: the plan's 16th, the copies bucket's 17th and the database
+# administrator's 18th come before it) reads the instance as missing, a read that lags behind the creation, while the plan
 # just before it read it as creating. With resume=yes the
 # create never creates: it ends failed, running no write, and says the instance may run;
 # platform-apply keeps its own "may run" sentence and sends the owner to plan again.
@@ -26,3 +26,5 @@ OUTPUT "status": "failed"
 OUTPUT "fixed": true
 OUTPUT_NOT ^gcp-cloud-sql_instance-create: created$
 OUTPUT_NOT ^next:
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

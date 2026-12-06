@@ -15,7 +15,10 @@ It holds what every command needs and nothing of a skill's own rules:
   provider command that is not on the allowlist of reads (`READS` below); and a WRITING
   runner, given to a skill only in `mode=apply` without `--read-only`, that refuses any
   command that is not on its skill's allowlist of writes (`WRITE_SHAPES` below);
-- the reads that only one plugin's command may run (`PLUGIN_READS`), the read whose
+- the reads that only one plugin's command may run (`PLUGIN_READS`), the three guarded
+  reads of the db plugin's command (`GUARDED_READS`: the two SQL reads of the Data API,
+  whose answer only `sql_answer` reads, and the list of the administrator's keys), the
+  read whose
   output is kept hidden and never as text (ctx.read_secret, for the key of the DNS
   provider), and the one standard input a command may be given, which the runner builds
   itself from that hidden key (`bearer=`: one line, the header that carries the key);
@@ -384,7 +387,9 @@ def _exactly(items):
 
 # READS is for every plugin's command. A read that only one plugin's command may run is
 # in PLUGIN_READS (below, after the matchers of the write shapes, which it uses):
-# read_refusal looks at READS, then at the shapes of the running command only.
+# read_refusal looks at READS, then at the shapes of the running command only. Before
+# both, and before what no skill may ever run, it looks at GUARDED_READS (below, beside
+# PLUGIN_READS) for the running command.
 READS = {
     "gcloud": [
         ("--version",),
@@ -544,6 +549,12 @@ def read_refusal(argv, plugin=None):
     command that prints a secret's value is never looked for in READS, whatever READS
     holds.
 
+    Before anything else, the shapes of GUARDED_READS of that command are looked at:
+    a command that is one of them, whole, is a read, though it holds what
+    _gcloud_refused refuses everywhere else (`execute-sql`, an impersonation, the keys
+    of an account). With no `plugin`, in any other command, and in any other shape, it
+    is refused below as it always was.
+
     This says only whether the command is a read of that command's allowlists. Whether
     it may run as it is called (a `curl` only with the key on its standard input, a
     secret's value only with its output hidden) is read_use_refusal's, which every
@@ -551,6 +562,9 @@ def read_refusal(argv, plugin=None):
     if not argv:
         return "empty command"
     tool = _tool_name(argv[0])
+    for shape in ((GUARDED_READS.get(plugin) or {}).get(tool) or ()) if plugin else ():
+        if _match_shape(shape, list(argv[1:]), {}) is None:
+            return None
     shapes = READS.get(tool)
     own = (PLUGIN_READS.get(plugin) or {}).get(tool) if plugin else None
     if shapes is None and not own:
@@ -1240,6 +1254,90 @@ COPIES_LIFECYCLE_FILE_ARG = _PluginFile("copies-lifecycle.json", prefix="--lifec
 # The instance's own service account, as Google names it.
 _CLOUD_SQL_SA = r"p[0-9]{1,20}-[a-z0-9]{1,30}@gcp-sa-cloud-sql\.iam\.gserviceaccount\.com"
 
+# Stage 6.2a. The platform's database administrator: a service account of the shared
+# project, with no key, that the account running the tooling impersonates to run SQL
+# inside the shared instance (the Data API: `gcloud sql instances execute-sql`). Its
+# name is fixed here, as the switch's is (_SWITCH_SA), and read from no file: the
+# allowlist lets `--impersonate-service-account` through for this one account only.
+SQL_ADMIN_ID = "aleogr-shared-sql-admin"
+_SQL_ADMIN_SA = re.escape(SQL_ADMIN_ID) + "@" + _PID + r"\.iam\.gserviceaccount\.com"
+_SQL_ADMIN_USER = re.escape(SQL_ADMIN_ID) + "@(" + _PID + r")\.iam"
+
+
+# The accounts of the platform itself in the shared project (the instance's switch, the
+# database administrator): each is made and given its access by its own skill alone.
+# gcp-cloud-sql_access-grant, which lets a component's account connect, is refused them
+# (_not_platform_account): the administrator's user is never made without its database
+# role, and neither account is ever given roles/cloudsql.client.
+SQL_PLATFORM_IDS = ("aleogr-shared-sql-switch", SQL_ADMIN_ID)
+
+
+def _not_platform_account(args):
+    """The check of the two writes of gcp-cloud-sql_access-grant: the account (the
+    user's name, or the binding's member) is not one of SQL_PLATFORM_IDS, whatever
+    project its address names."""
+    if args[:3] == ["sql", "users", "create"]:
+        account = args[3] if len(args) > 3 else ""
+    else:
+        account = (_flag_value(args, "--member") or "").split(":", 1)[-1]
+    if account.split("@", 1)[0] in SQL_PLATFORM_IDS:
+        return "the account is the platform's own, not a component's"
+    return None
+
+
+def sql_admin_account(shared):
+    """The administrator's account in the shared project `shared`."""
+    return "%s@%s.iam.gserviceaccount.com" % (SQL_ADMIN_ID, shared)
+
+
+def sql_admin_user(shared):
+    """The administrator's database user in the shared instance: its account's address
+    without `.gserviceaccount.com`, as Cloud SQL names an IAM service-account user."""
+    return "%s@%s.iam" % (SQL_ADMIN_ID, shared)
+
+
+# The database every instance has, which holds nothing: the first read runs in it.
+SQL_SYSTEM_DATABASE = "postgres"
+# The two reads, the only SQL the tooling runs in this part. Each is one constant text,
+# the same for every project (the command filters the rows it gets): no name ever
+# reaches a read's SQL. One statement each: no `;`, and never a text that starts with
+# `@` (`--sql` would run several statements, or read them from a file).
+# Who owns each database and who holds which privilege on it (PostgreSQL's defaults
+# filled in when the list is empty), and whether who asks is a member of
+# `cloudsqlsuperuser`. Always with `--database=postgres`.
+SQL_READ_DATABASES = (
+    "SELECT d.datname AS database, pg_get_userbyid(d.datdba) AS owner, "
+    "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, "
+    "a.privilege_type AS privilege, "
+    "pg_has_role(current_user, 'cloudsqlsuperuser', 'member') AS admin "
+    "FROM pg_database d "
+    "CROSS JOIN LATERAL aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a "
+    "ORDER BY 1, 3, 4")
+# Who owns the schema `public` of one database and who holds which privilege on it.
+# Always with `--database=<project>_<environment>`.
+SQL_READ_SCHEMA = (
+    "SELECT n.nspname AS schema, pg_get_userbyid(n.nspowner) AS owner, "
+    "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, "
+    "a.privilege_type AS privilege "
+    "FROM pg_namespace n "
+    "CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a "
+    "WHERE n.nspname = 'public' "
+    "ORDER BY 3, 4")
+
+
+def sql_read_command(shared, instance, database, text):
+    """The command of one SQL read, run as the administrator: the database before the
+    text. It is a read only as one of the two shapes of GUARDED_READS, whole."""
+    return ["gcloud", "sql", "instances", "execute-sql", instance, "--project=" + shared,
+            "--database=" + database,
+            "--impersonate-service-account=" + sql_admin_account(shared), "--format=json",
+            "--sql=" + text]
+
+
+_SQL_READ_CHECK = _agree(_SAME_PROJECT,
+                         _project_of(_flag("--impersonate-service-account")),
+                         _flag("--project"))
+
 WRITE_SHAPES.update({
     # aleogr-db-gcp-cloud-sql
     "gcp-cloud-sql_instance-stop": [
@@ -1335,18 +1433,44 @@ WRITE_SHAPES.update({
          _F("--role", r"roles/storage\.objectCreator|roles/storage\.objectViewer", "role"),
          "--format=none"),
     ],
+    # Stage 6.2a: the platform's database administrator. Its account, its login role on
+    # the shared project, who may impersonate it (on that account only, the account that
+    # runs the tooling), the Data API of the instance (turned on, never off, and never
+    # with the instance's switch), and its database user with the one role
+    # `cloudsqlsuperuser`. `--database-roles` is in no other shape.
+    "gcp-cloud-sql_admin-setup": [
+        ("iam", "service-accounts", "create", SQL_ADMIN_ID, PROJECT_FLAG,
+         "--display-name=aleogr shared SQL admin", "--quiet"),
+        _Shape("projects", "add-iam-policy-binding", _T(_PID, "<sharedProjectId>"),
+               _F("--member", "serviceAccount:" + _SQL_ADMIN_SA, "the administrator"),
+               "--role=roles/cloudsql.instanceUser", "--condition=None", "--quiet",
+               check=_agree(_SAME_PROJECT, _arg(2), _project_of(_flag("--member")))),
+        _Shape("iam", "service-accounts", "add-iam-policy-binding",
+               _T(_SQL_ADMIN_SA, "<the administrator>"), PROJECT_FLAG,
+               _F("--member", _ACTIVE_MEMBER, "the account that runs this"),
+               "--role=roles/iam.serviceAccountTokenCreator", "--quiet",
+               check=_agree(_SAME_PROJECT, _project_of(_arg(3)), _flag("--project"))),
+        ("sql", "instances", "patch", INSTANCE_ARG, PROJECT_FLAG,
+         "--data-api-access=ALLOW_DATA_API", "--quiet"),
+        _Shape("sql", "users", "create", _T(_SQL_ADMIN_USER, "<the administrator's user>"),
+               _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG,
+               "--type=cloud_iam_service_account", "--database-roles=cloudsqlsuperuser",
+               "--quiet",
+               check=_agree(_SAME_PROJECT, _after(_SQL_ADMIN_USER, _arg(3)),
+                            _flag("--project"))),
+    ],
     "gcp-cloud-sql_database-create": [
         ("sql", "databases", "create", _T(r"[a-z][a-z0-9_]{0,13}_(?:dev|hom|prd)", "<database>"),
          _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG, "--quiet"),
     ],
     "gcp-cloud-sql_access-grant": [
-        ("sql", "users", "create", _T(_SA_ID + "@" + _PID + r"\.iam", "<user>"),
-         _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG,
-         "--type=cloud_iam_service_account", "--quiet"),
-        ("projects", "add-iam-policy-binding", _T(_PID, "<sharedProjectId>"),
-         _F("--member", "serviceAccount:" + _SA),
-         _F("--role", r"roles/cloudsql\.client|roles/cloudsql\.instanceUser", "role"),
-         "--condition=None", "--quiet"),
+        _Shape("sql", "users", "create", _T(_SA_ID + "@" + _PID + r"\.iam", "<user>"),
+               _F("--instance", _INSTANCE, "instance"), PROJECT_FLAG,
+               "--type=cloud_iam_service_account", "--quiet", check=_not_platform_account),
+        _Shape("projects", "add-iam-policy-binding", _T(_PID, "<sharedProjectId>"),
+               _F("--member", "serviceAccount:" + _SA),
+               _F("--role", r"roles/cloudsql\.client|roles/cloudsql\.instanceUser", "role"),
+               "--condition=None", "--quiet", check=_not_platform_account),
     ],
 
     # aleogr-registry-gcp-artifact-registry
@@ -1729,6 +1853,11 @@ def _gcloud_refused(rest):
     - `sql export` and `sql import` (a database's data written out, or written over):
       the one copy of gcp-cloud-sql_database-remove is an exception of always_refused
       (REMOVALS), not of this function;
+    - `execute-sql` anywhere among the words (`sql instances execute-sql`: SQL run
+      inside the shared instance through the Data API, wherever flags written with
+      their values apart push the word): no skill writes with it; the
+      two reads of the db plugin's command are exceptions of read_refusal
+      (GUARDED_READS), not of this function;
     - `remove-iam-policy-binding`, except with exactly one `--member`, `allUsers` or
       `allAuthenticatedUsers` (the security pass of gcp_deploy-setup, which only closes
       a service that is open to everyone); the one removal of a person, of
@@ -1744,7 +1873,9 @@ def _gcloud_refused(rest):
       `--billing-project` except as `--billing-project=<id>` on a command of
       GCLOUD_BILLING_PROJECT_COMMANDS;
     - `gcloud auth` other than `auth list`, `gcloud config` other than `config
-      get-value`, `gcloud iam service-accounts keys` (anything);
+      get-value`, `gcloud iam service-accounts keys` (anything; the list of the keys of
+      the platform's database administrator is an exception of read_refusal,
+      GUARDED_READS, as is the impersonation of that account by the two SQL reads);
     - `--force-override` (it moves a domain mapping from another service);
     - `domain-mappings` with any verb but `describe`, `list` and `create` (`update`,
       `delete`): a mapping is created and never changed; it is removed only by the one
@@ -1773,6 +1904,8 @@ def _gcloud_refused(rest):
         return "gcloud ... set-password"
     if words[:2] in (["sql", "export"], ["sql", "import"]):
         return "gcloud sql %s" % words[1]
+    if "execute-sql" in words:
+        return "gcloud sql instances execute-sql"
     for a in rest:
         if not a.startswith("-"):
             continue
@@ -1946,6 +2079,38 @@ PLUGIN_READS = {
             # The records of the zone whose comment is a project's mark (RECORDS_OF_RE):
             # the URL in full, the two parameters in that order, one page of 100.
             CURL_GET + (_T(RECORDS_OF_RE, "<the records of a project>"),),
+        ],
+    },
+}
+
+# GUARDED_READS = {"<command>": {"<tool>": [shapes]}}: reads that hold what
+# _gcloud_refused refuses for every command (`execute-sql`, an impersonation, the keys
+# of an account), and that one plugin's command may still run, each in one exact shape.
+# read_refusal looks at them first, for the running command only, each matched whole
+# (_match_shape); it changes nothing else. In every other command, with no command, in
+# any other shape and through the writing runner of any skill (always_refused), the
+# same command is refused as it always was.
+#
+# Stage 6.2a, the db plugin's command: the two SQL reads, run as the platform's
+# database administrator (sql_read_command; their answer is read by sql_answer only),
+# and the list of the keys of that account, which must hold none. Each check makes the
+# account's project and `--project` agree.
+GUARDED_READS = {
+    "aleogr-db-gcp-cloud-sql": {
+        "gcloud": [
+            _Shape("sql", "instances", "execute-sql", INSTANCE_ARG, PROJECT_FLAG,
+                   "--database=" + SQL_SYSTEM_DATABASE,
+                   _F("--impersonate-service-account", _SQL_ADMIN_SA, "the administrator"),
+                   "--format=json", "--sql=" + SQL_READ_DATABASES, check=_SQL_READ_CHECK),
+            _Shape("sql", "instances", "execute-sql", INSTANCE_ARG, PROJECT_FLAG,
+                   _F("--database", _DATABASE, "database"),
+                   _F("--impersonate-service-account", _SQL_ADMIN_SA, "the administrator"),
+                   "--format=json", "--sql=" + SQL_READ_SCHEMA, check=_SQL_READ_CHECK),
+            _Shape("iam", "service-accounts", "keys", "list",
+                   _F("--iam-account", _SQL_ADMIN_SA, "the administrator"),
+                   "--managed-by=user", PROJECT_FLAG, "--format=json",
+                   check=_agree(_SAME_PROJECT, _project_of(_flag("--iam-account")),
+                                _flag("--project"))),
         ],
     },
 }
@@ -2522,6 +2687,112 @@ class Completed(tuple):
     def text(self):
         """stdout and stderr together, for matching an error's words."""
         return (self[1] or "") + "\n" + (self[2] or "")
+
+
+# Stage 6.2a: the answer of a SQL read (`gcloud sql instances execute-sql
+# --format=json`). The exit code is not the answer: a statement PostgreSQL refuses
+# exits 0 with a `status` and no `results`, and one that did nothing exits 0 with a
+# warning among `messages`. And Google's text is never printed: a refused impersonation
+# names the address of the account that ran the command. So sql_answer is the one
+# reader of such an answer, and gives a module rows or one of these words, for which
+# the module says its own sentence.
+SQL_WHYS = (
+    "administrator",  # the impersonation was refused (the binding is new, or missing)
+    "data api",  # the Data API is off in the instance
+    "stopped",  # the instance is not running
+    "user",  # the administrator is not a database user of the instance
+    "database",  # the database does not exist
+    "refused",  # the administrator may not connect to the database
+    "statement",  # PostgreSQL refused the statement, or it did not answer as a read does
+    "unreadable",  # anything else
+)
+# What fails before a statement runs: exit not 0, one `ERROR:` line and no JSON.
+_SQL_FAILURES = (
+    (re.compile(r"Failed to impersonate"), "administrator"),
+    (re.compile(r"doesn't allow using ExecuteSql"), "data api"),
+    (re.compile(r"not in an appropriate state"), "stopped"),
+    (re.compile(r"password authentication failed"), "user"),
+    (re.compile(r"pq: database .* does not exist"), "database"),
+    (re.compile(r"permission denied for database"), "refused"),
+)
+
+
+def _sql_rows(entry):
+    """The rows of the one entry of `results`, as a list of {column name: text}, or
+    None when a row's values do not match the columns."""
+    columns = entry["columns"]
+    if not isinstance(columns, list):
+        return None
+    names = [c.get("name") if isinstance(c, dict) else None for c in columns]
+    if any(not isinstance(n, str) for n in names) or len(set(names)) != len(names):
+        return None
+    rows = entry.get("rows", [])
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for row in rows:
+        values = row.get("values") if isinstance(row, dict) else None
+        if not isinstance(values, list) or len(values) != len(names):
+            return None
+        texts = [v.get("value") if isinstance(v, dict) else None for v in values]
+        if any(not isinstance(t, str) for t in texts):
+            return None
+        out.append(dict(zip(names, texts)))
+    return out
+
+
+def sql_answer(completed):
+    """Read the answer of a SQL read (the Completed of sql_read_command's command):
+    `(rows, None)`, or `(None, why)` with `why` one of SQL_WHYS.
+
+    `rows` is a list of {column name: text}, one per row of the one result (every value
+    is text, as the Data API gives it); a read that returned no row gives `[]`.
+
+    A command that failed is told by the words of its error, never by rows it may have
+    printed. One that exited 0 is read from the JSON of its standard output alone (the
+    impersonation's warning is on the error output): a `status`, a message that is not
+    `INFO`, no `results`, not exactly one entry in it, an entry with a `status` of its
+    own or a `partialResult` that is set (rows cut short), or an entry without `columns`
+    (a write's empty entry) is `statement`. Nothing of what the command printed is
+    returned but the rows of a read that worked."""
+    code, out, err = completed[0], completed[1] or "", completed[2] or ""
+    if code != 0:
+        text = out + "\n" + err
+        for pattern, why in _SQL_FAILURES:
+            if pattern.search(text):
+                return None, why
+        return None, "unreadable"
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return None, "unreadable"
+    if not isinstance(doc, dict):
+        return None, "unreadable"
+    if "status" in doc:
+        return None, "statement"
+    messages = doc.get("messages", [])
+    if not isinstance(messages, list):
+        return None, "unreadable"
+    if any(not isinstance(m, dict) or m.get("severity") != "INFO" for m in messages):
+        return None, "statement"
+    if "results" not in doc:
+        return None, "statement"
+    results = doc["results"]
+    if not isinstance(results, list):
+        return None, "unreadable"
+    if len(results) != 1:
+        return None, "statement"
+    entry = results[0]
+    if not isinstance(entry, dict):
+        return None, "unreadable"
+    if "status" in entry or entry.get("partialResult"):
+        return None, "statement"
+    if "columns" not in entry:
+        return None, "statement"
+    rows = _sql_rows(entry)
+    if rows is None:
+        return None, "unreadable"
+    return rows, None
 
 
 class Hidden(object):

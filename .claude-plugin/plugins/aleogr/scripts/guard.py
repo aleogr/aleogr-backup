@@ -76,7 +76,7 @@ MAX_DEPTH = 3  # a string given to a shell inside a string given to a shell, ...
 MAX_CANDIDATES = 200  # commands of the guard's tools read in one line
 
 GCLOUD_REFUSED_WORDS = ("delete", "set-iam-policy", "remove-iam-policy-binding",
-                        "set-password")
+                        "set-password", "execute-sql")
 GCLOUD_REFUSED_FLAGS = ("--allow-unauthenticated", "--no-iap", "--no-invoker-iam-check")
 GCLOUD_MAPPING_VERBS = ("describe", "list")
 GH_REFUSED = (("repo", "delete"), ("repo", "archive"), ("secret", "delete"),

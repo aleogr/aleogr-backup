@@ -58,6 +58,8 @@ GRANT_REFUSED = ("The account could not be given the role %s on the shared proje
                  "the active gcloud account may change who has access to it.")
 OPS_NOT_CHECKED = "Pending operations could not be checked."
 NO_PASSWORD = "The account connects with no password, as itself."
+PLATFORM_ACCOUNT = ("account is an account of the platform itself, which this skill never "
+                    "gives access as a component's.")
 NOT_RUNNABLE = ("The account's user or roles cannot be passed to the commands of this skill, so "
                 "nothing was changed.")
 
@@ -100,6 +102,8 @@ def _validate(args):
             problems.append("%s is missing." % key)
         elif not ok(v):
             problems.append(sentence)
+        elif key == "account" and v.split("@", 1)[0] in common.SQL_PLATFORM_IDS:
+            problems.append(PLATFORM_ACCOUNT)
         elif key == "account" and len(user_name(v)) > 63:
             problems.append("The database user of account would have %d characters: PostgreSQL "
                             "allows 63." % len(user_name(v)))

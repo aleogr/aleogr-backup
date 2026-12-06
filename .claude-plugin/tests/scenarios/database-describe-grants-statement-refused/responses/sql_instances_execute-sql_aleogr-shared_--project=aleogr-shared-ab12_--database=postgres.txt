@@ -1,0 +1,4 @@
+{
+  "metadata": { "sqlStatementExecutionTime": "0.001s" },
+  "status": { "code": 3, "message": "Execution failed. All statements are aborted. Details: pq: permission denied for function aclexplode" }
+}

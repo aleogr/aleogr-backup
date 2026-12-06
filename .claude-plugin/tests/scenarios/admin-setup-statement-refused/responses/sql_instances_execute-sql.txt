@@ -1,0 +1,10 @@
+{
+  "messages": [],
+  "metadata": {
+    "sqlStatementExecutionTime": "0.004s"
+  },
+  "status": {
+    "code": 3,
+    "message": "Execution failed. All statements are aborted. Details: pq: function pg_has_role(name, unknown, unknown) does not exist"
+  }
+}

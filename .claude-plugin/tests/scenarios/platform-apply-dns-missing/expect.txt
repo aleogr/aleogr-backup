@@ -40,3 +40,5 @@ OUTPUT_NOT 0123456789abcdef
 NOT_CALLED ^secrets versions (add|destroy|disable|enable)
 NOT_CALLED ^secrets (delete|update|set-iam-policy|add-iam-policy-binding)
 NOT_CALLED ^curl .*--request (POST|PUT|PATCH|DELETE)
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

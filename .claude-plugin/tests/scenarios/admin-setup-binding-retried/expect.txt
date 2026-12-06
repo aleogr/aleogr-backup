@@ -1,0 +1,35 @@
+# The role is refused seconds after the account is made (the account not visible yet):
+# it is tried again after one wait, then the impersonation is given.
+COUNT 1 ^sleep 30$
+AT_MOST 1 ^sleep
+NOT_CALLED ^sql (users|operations) list
+OUTPUT "status": "updated"
+OUTPUT "state": "ready, its database user not read",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "stopped",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^Made the account of the platform's database administrator, with no key\.$
+OUTPUT ^The platform's database administrator may now log in to the shared instance \(roles/cloudsql\.instanceUser\)\.$
+OUTPUT ^The account that runs this tooling may now act as the platform's database administrator \(roles/iam\.serviceAccountTokenCreator\)\.$
+OUTPUT ^The platform's database administrator is made: its account, its role to log in and the right of the account that runs this tooling to act as it\.$
+CALLED ^iam service-accounts create aleogr-shared-sql-admin --project=aleogr-shared-ab12 --display-name=aleogr shared SQL admin --quiet$
+AT_MOST 1 ^iam service-accounts create
+CALLED ^projects add-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.instanceUser --condition=None --quiet$
+AT_MOST 2 ^projects add-iam-policy-binding
+COUNT 2 ^projects add-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.instanceUser --condition=None --quiet$
+CALLED ^iam service-accounts add-iam-policy-binding aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --project=aleogr-shared-ab12 --member=user:owner@example\.com --role=roles/iam\.serviceAccountTokenCreator --quiet$
+AT_MOST 1 ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+NOT_CALLED ^sql users create
+ORDER ^iam service-accounts create >> ^projects add-iam-policy-binding
+ORDER ^projects add-iam-policy-binding >> ^iam service-accounts add-iam-policy-binding
+NOT_CALLED execute-sql|--sql|--impersonate-service-account
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

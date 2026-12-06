@@ -6,10 +6,19 @@ The rules are this module's, pinned by its unit tests
 from skills/gcp-cloud-sql_database-describe/SKILL.md as that text was before the skill
 became a shell over this command (the text is in the repository's history, at the commit
 before that change): the same reads, in the same order, the same states and the same
-result block. The result block holds no e-mail: accounts are written by their position."""
+result block. The result block holds no e-mail: accounts are written by their position.
+
+Stage 6.2a added the read of the grants: two SQL reads through the platform's database
+administrator, only when the instance runs and the database exists, and their judgement
+(`judge`). Nothing a command printed is ever in a line or in the block: a grantee's or an
+owner's name, which comes from the rows of a read that worked, is only ever printed in a
+line, only when it is a plain name (`_shown`: a person's address or a name that is prose
+is `a role this tooling does not name`), and never used to build a command."""
 
 import json
 import re
+
+import aleogr_common as common
 
 FAMILY = "db"
 PROVIDER = "gcp-cloud-sql"
@@ -35,6 +44,42 @@ LISTS_FAILED = ("The databases and users of the instance %s could not be read al
                 "running; nothing was changed.")
 NOT_READ = "The database and its users were not read: the shared instance is %s."
 OPS_NOT_CHECKED = "Pending operations could not be checked."
+
+
+DB_OWNER = "cloudsqlsuperuser"
+SCHEMA_OWNER = "pg_database_owner"
+PUBLIC = "PUBLIC"
+# A role's name that a line may print (see _shown), and what stands for any other.
+_NAME = re.compile(r"[a-z0-9_.@-]{1,63}")
+UNNAMED = "a role this tooling does not name"
+# What each place's grantees hold on a database as this tooling makes it (proof 6 of
+# stage 6.2, and the three statements of 6.2b).
+_DB_OWNER_HOLDS = frozenset(("CONNECT", "CREATE", "TEMPORARY"))
+_DB_USER_HOLDS = frozenset(("CONNECT", "TEMPORARY"))
+_SCHEMA_CLOUD_SQL_HOLDS = frozenset(("CREATE", "USAGE"))
+_SCHEMA_PUBLIC_HOLDS = frozenset(("USAGE",))
+_SCHEMA_USER_HOLDS = frozenset(("CREATE",))
+_DATABASES_COLUMNS = ("database", "owner", "grantee", "privilege", "admin")
+_SCHEMA_COLUMNS = ("schema", "owner", "grantee", "privilege")
+# The whys that mean the administrator is not ready; any other is the instance's.
+_ADMIN_WHYS = ("administrator", "data api", "user")
+
+GRANTS_OPEN = ("The database %s is open to the other projects of the shared instance: "
+               "PUBLIC holds %s on it.")
+GRANTS_LACKS = "Account %d: its user lacks %s."
+LACKS_DATABASE = "%s on the database"
+LACKS_SCHEMA = "CREATE on the schema public"
+GRANTS_DB_OTHER = "On the database %s, %s holds %s, which this tooling does not give."
+GRANTS_SCHEMA_OTHER = ("On the schema public of %s, %s holds %s, which this tooling does "
+                       "not give.")
+GRANTS_DB_OWNER = "The database %s is owned by %s, not by " + DB_OWNER + "."
+GRANTS_SCHEMA_OWNER = "The schema public of %s is owned by %s, not by " + SCHEMA_OWNER + "."
+GRANTS_NOBODY = "Nobody holds any privilege on the database %s, not even its owner."
+GRANTS_AS_MADE = "The grants of the database %s are as this tooling makes them."
+GRANTS_NO_ADMIN = ("The grants of the database %s were not read: the platform's database "
+                   "administrator is not ready.")
+GRANTS_NO_ANSWER = ("The grants of the database %s were not read: the shared instance did "
+                    "not answer the read.")
 
 
 def database_name(project, environment):
@@ -114,9 +159,157 @@ def _lines_of(text):
     return set(line.strip() for line in (text or "").splitlines() if line.strip())
 
 
-def _outputs(state, database, exists, users, read):
+def _outputs(state, database, exists, users, read, grants=None):
+    """`grants` is None where the grants were not looked for (the instance is not
+    running, the database does not exist, the run failed before)."""
     return {"instanceState": state, "database": database, "databaseExists": exists,
-            "users": users, "read": read}
+            "users": users, "read": read, "grants": grants}
+
+
+def _shown(name):
+    """A role's name as a line shows it. A name read from the database is PostgreSQL's
+    free text, and a person's database user is an e-mail address: it is printed only
+    when it is `PUBLIC` or made of lowercase letters, digits, `_`, `.`, `@` and `-` (at
+    most 63), and either holds no `@` or ends in `.iam` (the user of a service account).
+    Anything else is UNNAMED: no address and no sentence of a name reaches a line."""
+    if name == PUBLIC:
+        return name
+    if _NAME.fullmatch(name) and ("@" not in name or name.endswith(".iam")):
+        return name
+    return UNNAMED
+
+
+def _printable(text):
+    """What cannot be printed becomes `?`, so a privilege cannot break a line in two."""
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
+def _well_formed(rows, columns):
+    return all(isinstance(row, dict) and all(isinstance(row.get(c), str) for c in columns)
+               for row in rows)
+
+
+def _by_grantee(rows):
+    """{grantee: set of privileges}, and the grantees in the order of the rows."""
+    held = {}
+    order = []
+    for row in rows:
+        if row["grantee"] not in held:
+            held[row["grantee"]] = set()
+            order.append(row["grantee"])
+        held[row["grantee"]].add(row["privilege"])
+    return held, order
+
+
+def _privileges(names):
+    return ", ".join(_printable(n) for n in sorted(names))
+
+
+def judge(database, accounts, database_rows, schema_rows):
+    """(grants, per account, lines) of the two reads' rows, by the table of the plan.
+
+    `database_rows` are the first read's (every database of the instance: the others'
+    are left out), `schema_rows` the second's. `per account` is one
+    {"connect", "temporary", "create"} per entry of `accounts`, in order. A row that is
+    neither Cloud SQL's, nor PUBLIC's on the database, nor a grant of this tooling to
+    the user of an account, is an `other`: said in a line and counted, never changed."""
+    names = [user_name(a) for a in accounts]
+    lines = []
+    others = []
+
+    # The database.
+    rows = [r for r in database_rows if r["database"] == database]
+    held, order = _by_grantee(rows)
+    db_owner = rows[0]["owner"] if rows else None
+    if not rows:
+        others.append(GRANTS_NOBODY % database)
+    elif db_owner != DB_OWNER:
+        others.append(GRANTS_DB_OWNER % (database, _shown(db_owner)))
+    is_open = PUBLIC in held
+    if is_open:
+        lines.append(GRANTS_OPEN % (database, _privileges(held[PUBLIC])))
+    for grantee in order:
+        if grantee == PUBLIC:
+            continue
+        if grantee in names:
+            extra = held[grantee] - _DB_USER_HOLDS
+        elif grantee == db_owner:
+            extra = held[grantee] - _DB_OWNER_HOLDS
+        else:
+            extra = held[grantee]
+        if extra:
+            others.append(GRANTS_DB_OTHER % (database, _shown(grantee), _privileges(extra)))
+
+    # Its schema `public`.
+    schema_held, schema_order = _by_grantee(schema_rows)
+    schema_owner = schema_rows[0]["owner"] if schema_rows else None
+    if schema_rows and schema_owner != SCHEMA_OWNER:
+        others.append(GRANTS_SCHEMA_OWNER % (database, _shown(schema_owner)))
+    for grantee in schema_order:
+        if grantee == PUBLIC:
+            extra = schema_held[grantee] - _SCHEMA_PUBLIC_HOLDS
+        elif grantee in names:
+            extra = schema_held[grantee] - _SCHEMA_USER_HOLDS
+        elif grantee in (schema_owner, DB_OWNER):
+            extra = schema_held[grantee] - _SCHEMA_CLOUD_SQL_HOLDS
+        else:
+            extra = schema_held[grantee]
+        if extra:
+            others.append(GRANTS_SCHEMA_OTHER % (database, _shown(grantee),
+                                                 _privileges(extra)))
+
+    # The accounts.
+    per_account = []
+    lacking = []
+    for n, name in enumerate(names, 1):
+        on_db = held.get(name, set())
+        item = {"connect": "CONNECT" in on_db, "temporary": "TEMPORARY" in on_db,
+                "create": "CREATE" in schema_held.get(name, set())}
+        per_account.append(item)
+        missing = [p for p, key in (("CONNECT", "connect"), ("TEMPORARY", "temporary"))
+                   if not item[key]]
+        parts = []
+        if missing:
+            parts.append(LACKS_DATABASE % ", ".join(missing))
+        if not item["create"]:
+            parts.append(LACKS_SCHEMA)
+        if len(parts) == 2:
+            lacking.append(GRANTS_LACKS % (n, "both %s and %s" % tuple(parts)))
+        elif parts:
+            lacking.append(GRANTS_LACKS % (n, parts[0]))
+    lines.extend(lacking)
+    lines.extend(others)
+    if not lines:
+        lines.append(GRANTS_AS_MADE % database)
+    grants = {"read": True, "why": None, "open": is_open, "others": len(others)}
+    return grants, per_account, lines
+
+
+def _not_read(database, why):
+    grants = {"read": False, "why": why, "open": None, "others": None}
+    line = (GRANTS_NO_ADMIN if why in _ADMIN_WHYS else GRANTS_NO_ANSWER) % database
+    return grants, line
+
+
+def _read_grants(ctx, shared, instance, database, accounts):
+    """The two reads and their judgement: (grants, per account or None, lines). The
+    second read is made only when the first answered. Neither failing fails the skill."""
+    rows, why = common.sql_answer(ctx.read(common.sql_read_command(
+        shared, instance, common.SQL_SYSTEM_DATABASE, common.SQL_READ_DATABASES)))
+    if why is None and not _well_formed(rows, _DATABASES_COLUMNS):
+        why = "unreadable"
+    if why is not None:
+        grants, line = _not_read(database, why)
+        return grants, None, [line]
+    schema_rows, why = common.sql_answer(ctx.read(common.sql_read_command(
+        shared, instance, database, common.SQL_READ_SCHEMA)))
+    if why is None and not _well_formed(schema_rows, _SCHEMA_COLUMNS):
+        why = "unreadable"
+    if why is not None:
+        grants, line = _not_read(database, why)
+        return grants, None, [line]
+    schema_rows = [r for r in schema_rows if r["schema"] == "public"]
+    return judge(database, accounts, rows, schema_rows)
 
 
 def _account_sentence(n, account, item):
@@ -188,7 +381,7 @@ def run(args, ctx):
     for n, account in enumerate(accounts, 1):
         member = ("serviceAccount:%s" % account).lower()
         users.append({"account": n, "user": None, "client": member in clients,
-                      "instanceUser": member in instance_users})
+                      "instanceUser": member in instance_users, "grants": None})
 
     # Step 3: the databases and the users, only while running.
     exists = None
@@ -212,6 +405,16 @@ def run(args, ctx):
             item["user"] = user_name(account) in names
         read = True
 
+    # Step 4: the grants, only when the instance runs and the database exists.
+    grants = None
+    grant_lines = []
+    if read and exists:
+        grants, per_account, grant_lines = _read_grants(ctx, shared, instance, database,
+                                                        accounts)
+        if per_account is not None:
+            for item, held in zip(users, per_account):
+                item["grants"] = held
+
     lines = ["The shared instance %s is %s." % (instance, state)]
     if state == "unknown":
         if policy is None:
@@ -225,5 +428,6 @@ def run(args, ctx):
         lines.append(NOT_READ % state)
     for n, (account, item) in enumerate(zip(accounts, users), 1):
         lines.append(_account_sentence(n, account, item))
-    return ctx.result("unchanged", _outputs(state, database, exists, users, read),
+    lines.extend(grant_lines)
+    return ctx.result("unchanged", _outputs(state, database, exists, users, read, grants),
                       resources=resources, lines=lines)

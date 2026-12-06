@@ -6,6 +6,7 @@
   "region": "us-central1",
   "state": "RUNNABLE",
   "settings": {
+    "dataApiAccess": "ALLOW_DATA_API",
     "tier": "db-f1-micro",
     "edition": "ENTERPRISE",
     "activationPolicy": "NEVER",

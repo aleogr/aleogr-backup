@@ -1,0 +1,25 @@
+# The administrator made and the instance running, its Data API on and the administrator's
+# user listed: the first SQL read is made as the administrator, once, and answers that it
+# is a member of cloudsqlsuperuser. The row is ready / none and the plan has nothing to do.
+CALLED ^sql instances describe aleogr-shared --project=aleogr-shared-zz99 --format=json$
+CALLED ^iam service-accounts describe aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --format=json$
+ORDER ^storage buckets describe >> ^iam service-accounts describe aleogr-shared-sql-admin
+CALLED ^sql users list --instance=aleogr-shared --project=aleogr-shared-zz99 --format=json$
+COUNT 1 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-zz99 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname
+AT_MOST 1 execute-sql
+ORDER ^sql users list >> execute-sql
+OUTPUT ^\| database instance \| exists, running \| none \|$
+OUTPUT ^\| database admin \| ready \| none \|$
+OUTPUT "item": "database admin", "state": "ready", "action": "none"
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+OUTPUT_NOT not read|Data API
+NOT_CALLED ^iam service-accounts (create|add-iam-policy-binding)
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users create
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT @|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin

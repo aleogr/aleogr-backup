@@ -7,3 +7,5 @@ OUTPUT "status": "pending"
 OUTPUT "item": "confirm"
 OUTPUT "how": "/aleogr:platform-apply confirm=yes"
 OUTPUT_NOT \?[[:space:]*]*$
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| not checked, will be checked after the instance exists \| create \|$

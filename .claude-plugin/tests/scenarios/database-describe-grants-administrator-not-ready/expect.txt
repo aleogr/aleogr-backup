@@ -1,0 +1,25 @@
+# The impersonation is refused (proof 4): gcloud's error names the address of who ran the
+# command. The grants are not read, the skill does not fail, and that address (a
+# fictitious one here) is in no line and no block; neither is any of gcloud's words.
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
+NOT_CALLED ^sql instances execute-sql .*--database=demo_dev
+COUNT 1 ^sql instances execute-sql
+OUTPUT "grants": \{ ?"read": false, "why": "administrator", "open": null, "others": null ?\}
+OUTPUT The grants of the database demo_dev were not read: the platform's database administrator is not ready\.
+OUTPUT "account": 1, "user": true, "client": true, "instanceUser": true, "grants": null
+OUTPUT "account": 2, "user": true, "client": true, "instanceUser": true, "grants": null
+OUTPUT_NOT its user lacks
+OUTPUT_NOT The grants of the database demo_dev are as this tooling makes them\.
+OUTPUT_NOT runner@example\.com
+OUTPUT_NOT PERMISSION_DENIED|Failed to impersonate|authenticated as
+OUTPUT "status": "unchanged"
+OUTPUT_NOT "status": "failed"
+OUTPUT "databaseExists": true
+# Every scenario of the database skills: the instance is never started, stopped or changed,
+# and the result block holds no e-mail at all (no account address, no user name).
+# Nothing here writes inside a database either.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --password|set-password|--prompt-for-password
+NOT_CALLED GRANT|REVOKE
+NOT_CALLED create|add-iam-policy-binding|set-iam-policy
+RESULT_NOT @

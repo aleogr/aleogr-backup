@@ -8,3 +8,5 @@ OUTPUT "action": "prepare"
 OUTPUT "status": "would-create"
 # The row's state text, as the table or the block writes it.
 OUTPUT (\| *login *\| *not checked, will be checked after the project exists *\| *prepare *\||"item": "login", "state": "not checked, will be checked after the project exists", "action": "prepare")
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| not checked, will be checked after the project exists \| create \|$

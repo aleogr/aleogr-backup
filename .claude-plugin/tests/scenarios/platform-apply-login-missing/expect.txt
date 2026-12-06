@@ -29,3 +29,5 @@ RESULT_NOT owner@example\.com
 # The list is for the answer only: neither the console address nor the command is in the block.
 RESULT_NOT console\.cloud\.google\.com
 RESULT_NOT read -r -s -p
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

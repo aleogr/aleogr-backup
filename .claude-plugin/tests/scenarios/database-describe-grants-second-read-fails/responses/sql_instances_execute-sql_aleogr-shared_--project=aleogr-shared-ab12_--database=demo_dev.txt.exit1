@@ -1,0 +1,1 @@
+ERROR: (gcloud.sql.instances.execute-sql) HTTPError 400: Invalid request: Some of your SQL statements failed to execute. Details: pq: permission denied for database "demo_dev".

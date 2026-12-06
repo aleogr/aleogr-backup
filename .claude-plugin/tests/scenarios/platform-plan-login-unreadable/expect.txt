@@ -12,3 +12,5 @@ OUTPUT_NOT "status": "(failed|unchanged)"
 OUTPUT_NOT ^[[:space:]*_>-]*[Nn]othing to do[[:space:].*_]*$
 OUTPUT_NOT invalid_grant
 OUTPUT_NOT refreshing
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

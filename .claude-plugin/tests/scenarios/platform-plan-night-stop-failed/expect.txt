@@ -5,3 +5,5 @@ OUTPUT "status": "unchanged"
 OUTPUT [Nn]othing to do
 OUTPUT [Tt]he last run of .*failed
 OUTPUT [Nn]ight stop may not be working
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

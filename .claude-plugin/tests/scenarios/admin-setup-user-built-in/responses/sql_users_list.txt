@@ -1,0 +1,16 @@
+[
+  {
+    "name": "postgres",
+    "host": "",
+    "instance": "aleogr-shared",
+    "project": "aleogr-shared-ab12",
+    "type": "BUILT_IN"
+  },
+  {
+    "name": "aleogr-shared-sql-admin@aleogr-shared-ab12.iam",
+    "host": "",
+    "instance": "aleogr-shared",
+    "project": "aleogr-shared-ab12",
+    "type": "BUILT_IN"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "name": "aleogr-shared",
+  "state": "STOPPED",
+  "databaseVersion": "POSTGRES_18",
+  "settings": {
+    "activationPolicy": "NEVER",
+    "tier": "db-f1-micro"
+  }
+}

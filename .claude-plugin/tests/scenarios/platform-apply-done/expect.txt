@@ -8,3 +8,5 @@ OUTPUT "status": "unchanged"
 OUTPUT [Nn]othing to do
 # The login is prepared: no list of what is left.
 OUTPUT_NOT console\.cloud\.google\.com/auth
+# The platform's database administrator (stage 6.2a): its row, after `copies`.
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$

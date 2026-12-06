@@ -8,6 +8,10 @@ OUTPUT "instanceState": "starting"
 OUTPUT "read": false
 OUTPUT "account": 1, "user": null, "client": true, "instanceUser": false
 OUTPUT "account": 2, "user": null, "client": false, "instanceUser": false
+# The grants are not read while the instance starts (stage 6.2a): no SQL read, and the new outputs are null.
+NOT_CALLED ^sql instances execute-sql
+OUTPUT "grants": null$
+OUTPUT "account": 1, .*"grants": null
 # Every scenario of the database skills: the instance is never started, stopped or changed,
 # and the result block holds no e-mail at all (no account address, no user name).
 NOT_CALLED ^sql instances (patch|restart|delete|create)

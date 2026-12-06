@@ -1,0 +1,32 @@
+# Everything of the platform exists but its database administrator, and the instance is
+# stopped: platform-apply confirm=yes makes its three pieces with
+# gcp-cloud-sql_admin-setup in mode=apply (the account, its role to log in, the right of
+# the account that runs this to act as it), in order, and ends well. Nothing starts the
+# instance: the Data API and the database user are left for a run that finds it running.
+# No cost line. The last plan reads the administrator as made, its user not read.
+CALLED ^iam service-accounts create aleogr-shared-sql-admin --project=aleogr-shared-zz99 --display-name=aleogr shared SQL admin --quiet$
+CALLED ^projects add-iam-policy-binding aleogr-shared-zz99 --member=serviceAccount:aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --role=roles/cloudsql\.instanceUser --condition=None --quiet$
+CALLED ^iam service-accounts add-iam-policy-binding aleogr-shared-sql-admin@aleogr-shared-zz99\.iam\.gserviceaccount\.com --project=aleogr-shared-zz99 --member=user:owner@example\.com --role=roles/iam\.serviceAccountTokenCreator --quiet$
+AT_MOST 1 ^iam service-accounts create
+AT_MOST 1 ^projects add-iam-policy-binding
+AT_MOST 1 ^iam service-accounts add-iam-policy-binding
+ORDER ^iam service-accounts create >> ^projects add-iam-policy-binding
+ORDER ^projects add-iam-policy-binding >> ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch|^sql users (create|list)
+NOT_CALLED execute-sql|--impersonate-service-account
+NOT_CALLED ^(projects create|billing projects link|services enable|billing budgets create|sql instances create|scheduler jobs (create|run))
+NOT_CALLED ^storage buckets (create|update|add-iam-policy-binding)
+NOT_CALLED ^sleep
+OUTPUT ^gcp-cloud-sql_admin-setup: updated$
+OUTPUT ^\| database instance \| exists, stopped \| none \|$
+OUTPUT ^\| database admin \| ready, its database user not read \| none \|$
+OUTPUT ^The administrator's database user was not read: the shared instance is stopped\.$
+OUTPUT [Nn]othing to do
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT ^Cost:
+NOT_CALLED  delete( |$)|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql instances restart|^beta|^alpha
+OUTPUT_NOT aleogr-shared-sql-admin|owner@|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
+RESULT_NOT @|gserviceaccount|aleogr-shared-sql-admin
