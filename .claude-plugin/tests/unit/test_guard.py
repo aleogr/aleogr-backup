@@ -917,5 +917,39 @@ class HooksFile(unittest.TestCase):
         self.assertEqual(hooks["UserPromptSubmit"], [{"hooks": run}])
 
 
+class TheSqlOfTheDataApi(unittest.TestCase):
+    """Stage 6.2a: `gcloud ... execute-sql` typed by Claude Code is the owner's to run,
+    whatever its text, its track, or the shell it is given to."""
+    SQL = ("gcloud sql instances execute-sql aleogr-shared --project=p --database=postgres "
+           "--sql='SELECT 1'")
+
+    def test_execute_sql_is_a_refused_word(self):
+        self.assertIn("execute-sql", guard.GCLOUD_REFUSED_WORDS)
+
+    def test_refused(self):
+        for line in (
+                self.SQL,
+                "gcloud beta sql instances execute-sql aleogr-shared --sql='SELECT 1'",
+                "gcloud sql instances execute-sql aleogr-shared --project=p "
+                "--impersonate-service-account=demo-admin@p.iam.gserviceaccount.com "
+                "--format=json --sql='DROP TABLE demo'",
+                "gcloud --project p sql instances execute-sql aleogr-shared --sql=@file.sql",
+                "bash -c " + aleogr_common.quote_argument(self.SQL),
+                "bash -c \"gcloud sql instances execute-sql aleogr-shared --sql=x\"",
+                "sh -c \"bash -c 'gcloud sql instances execute-sql aleogr-shared --sql=x'\"",
+                "ls && " + self.SQL,
+                "x=$(" + self.SQL + ")"):
+            with self.subTest(line=line):
+                why = decide(line)
+                self.assertIsNotNone(why)
+                self.assertTrue(why.endswith(guard.OWNERS), why)
+
+    def test_the_word_inside_a_value_is_not_the_command(self):
+        for line in ("gcloud logging read textPayload:execute-sql --limit=5",
+                     "gcloud sql instances describe aleogr-shared --project=p --format=json"):
+            with self.subTest(line=line):
+                self.assertIsNone(decide(line))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -781,5 +781,305 @@ class TestTheRemovalsByAnotherSkill(unittest.TestCase):
                 self.assertEqual(ran, [])
 
 
+# ---------------------------------------------------------------------------
+# Stage 6.2a: the three guarded reads of the db plugin's command (GUARDED_READS): the
+# two SQL reads of the Data API and the list of the administrator's keys. Looked at
+# before the general refusals, for that command only; everywhere else they are refused
+# as `execute-sql`, `--impersonate-service-account` and `keys` always are.
+
+DB_COMMAND = "aleogr-db-gcp-cloud-sql"
+ADMIN = "aleogr-shared-sql-admin@%s.iam.gserviceaccount.com" % S
+OTHER_SHARED = "aleogr-shared-yy88"
+READ_DATABASES = common.sql_read_command(S, "aleogr-shared", "postgres",
+                                         common.SQL_READ_DATABASES)
+READ_SCHEMA = common.sql_read_command(S, "aleogr-shared", "demo_dev", common.SQL_READ_SCHEMA)
+KEYS_LIST = ["gcloud", "iam", "service-accounts", "keys", "list", "--iam-account=" + ADMIN,
+             "--managed-by=user", "--project=" + S, "--format=json"]
+GUARDED = [READ_DATABASES, READ_SCHEMA, KEYS_LIST]
+SQL_REFUSED = "gcloud sql instances execute-sql"
+KEYS_REFUSED = "gcloud iam service-accounts keys"
+OTHER_COMMANDS = ("aleogr", "aleogr-cloud-gcp", "aleogr-dns-cloudflare",
+                  "aleogr-registry-gcp-artifact-registry", "aleogr-repo-github",
+                  "aleogr-stack-go")
+SQL_SKILLS = ("gcp-cloud-sql_admin-setup", "gcp-cloud-sql_database-create",
+              "gcp-cloud-sql_access-grant", "gcp-cloud-sql_access-remove")
+
+
+def with_sql(argv, text):
+    """The SQL read `argv` with another text."""
+    return argv[:-1] + ["--sql=" + text]
+
+
+def sql_neighbours(argv):
+    """The SQL read `argv` in every shape that is not it, each with its name."""
+    text = argv[-1][len("--sql="):]
+    project, database, account, fmt, sql = argv[5:10]
+    return [
+        ("one character more", with_sql(argv, text + " ")),
+        ("one character more, a letter", with_sql(argv, text + "x")),
+        ("one character less", with_sql(argv, text[:-1])),
+        ("a second statement", with_sql(argv, text + "; DROP TABLE demo")),
+        ("a final semicolon", with_sql(argv, text + ";")),
+        ("a statement before", with_sql(argv, "SELECT 1; " + text)),
+        ("a text read from a file", with_sql(argv, "@" + text)),
+        ("a file", with_sql(argv, "@statements.sql")),
+        ("a line more", with_sql(argv, text + "\nDROP TABLE demo")),
+        ("another case", with_sql(argv, text.lower())),
+        ("an empty text", with_sql(argv, "")),
+        ("a write", with_sql(argv, 'REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC')),
+        ("template1", argv[:6] + ["--database=template1"] + argv[7:]),
+        ("no database", argv[:6] + argv[7:]),
+        ("another account's id",
+         argv[:7] + ["--impersonate-service-account=aleogr-shared-sql-switch@%s"
+                     ".iam.gserviceaccount.com" % S] + argv[8:]),
+        ("a component's account",
+         argv[:7] + ["--impersonate-service-account=demo-web@%s.iam.gserviceaccount.com" % S]
+         + argv[8:]),
+        ("an account of another project than --project",
+         argv[:7] + ["--impersonate-service-account=aleogr-shared-sql-admin@%s"
+                     ".iam.gserviceaccount.com" % OTHER_SHARED] + argv[8:]),
+        ("another project than the account's",
+         argv[:5] + ["--project=" + OTHER_SHARED] + argv[6:]),
+        ("a person", argv[:7] + ["--impersonate-service-account=demo-user@example.com"]
+         + argv[8:]),
+        ("no impersonation", argv[:7] + argv[8:]),
+        ("a built-in user", argv[:9] + ["--user=postgres"] + argv[9:]),
+        ("a built-in user, last", argv + ["--user=postgres"]),
+        ("a built-in user for the account", argv[:7] + ["--user=postgres"] + argv[8:]),
+        ("no format", argv[:8] + argv[9:]),
+        ("another format", argv[:8] + ["--format=yaml"] + argv[9:]),
+        ("a release track", argv[:1] + ["beta"] + argv[1:]),
+        ("alpha", argv[:1] + ["alpha"] + argv[1:]),
+        ("the text before the database", argv[:6] + [sql, account, fmt, database]),
+        ("the project last", argv[:5] + [database, account, fmt, sql, project]),
+        ("the account before the database", argv[:6] + [account, database, fmt, sql]),
+        ("the format last", argv[:8] + [sql, fmt]),
+        ("--sql twice", argv + [sql]),
+        ("--sql twice, another text last", argv + ["--sql=SELECT 1"]),
+        ("--sql twice, another text first", argv[:9] + ["--sql=SELECT 1", sql]),
+        ("the flag apart from its value", argv[:9] + ["--sql", text]),
+        ("the database apart from its value",
+         argv[:6] + ["--database", database.split("=", 1)[1]] + argv[7:]),
+        ("a row limit", argv + ["--row-limit=1"]),
+        ("a partial result", argv + ["--partial-result-mode=ALLOW_PARTIAL_RESULT"]),
+        ("a word more", argv + ["x"]),
+        ("another instance word", argv[:4] + ["aleogr-shared", "other"] + argv[5:]),
+        ("no instance", argv[:4] + argv[5:]),
+        ("a flag before the command", argv[:1] + [project] + argv[1:5] + argv[6:]),
+        ("another verb", argv[:3] + ["patch"] + argv[4:]),
+    ]
+
+
+class TestTheGuardedReads(unittest.TestCase):
+    def test_the_three_shapes_are_the_db_command_s_only(self):
+        self.assertEqual(list(common.GUARDED_READS), [DB_COMMAND])
+        self.assertEqual(list(common.GUARDED_READS[DB_COMMAND]), ["gcloud"])
+        self.assertEqual(len(common.GUARDED_READS[DB_COMMAND]["gcloud"]), 3)
+
+    def test_each_read_passes_for_the_db_command(self):
+        for cmd in GUARDED:
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertIsNone(common.read_refusal(cmd, DB_COMMAND))
+                self.assertIsNone(common.read_use_refusal(cmd, DB_COMMAND))
+                self.assertTrue(common.is_read(cmd, DB_COMMAND))
+
+    def test_refused_in_every_other_command_and_with_none(self):
+        for cmd, why in ((READ_DATABASES, SQL_REFUSED), (READ_SCHEMA, SQL_REFUSED),
+                         (KEYS_LIST, KEYS_REFUSED)):
+            for plugin in OTHER_COMMANDS + (None, "", "aleogr-db", DB_COMMAND + "-x"):
+                with self.subTest(plugin=plugin, cmd=" ".join(cmd)):
+                    self.assertEqual(common.read_refusal(cmd, plugin), why)
+            self.assertEqual(common.read_refusal(cmd), why)
+
+    def test_refused_by_the_writing_runner_of_every_skill(self):
+        skills = sorted(common.WRITE_SHAPES) + ["project-apply", "platform-apply",
+                                                "gcp-cloud-sql_database-describe", None]
+        self.assertIn("gcp-cloud-sql_admin-setup", skills)
+        for cmd, why in ((READ_DATABASES, SQL_REFUSED), (READ_SCHEMA, SQL_REFUSED),
+                         (KEYS_LIST, KEYS_REFUSED)):
+            self.assertEqual(common.always_refused(cmd), why)
+            for skill in skills:
+                with self.subTest(skill=skill, cmd=" ".join(cmd)):
+                    self.assertEqual(common.always_refused(cmd, skill), why)
+                    self.assertEqual(common.write_refusal(
+                        skill, cmd, root=os.path.join(PLUGINS, DB_COMMAND),
+                        plugin=DB_COMMAND), why)
+
+    def test_each_sql_read_in_another_shape_is_refused(self):
+        for argv in (READ_DATABASES, READ_SCHEMA):
+            names = [n for n, _cmd in sql_neighbours(argv)]
+            self.assertEqual(len(names), len(set(names)))
+            for name, cmd in sql_neighbours(argv):
+                with self.subTest(read=argv[6], what=name):
+                    self.assertNotEqual(cmd, argv)
+                    for plugin in (DB_COMMAND, None, "aleogr"):
+                        self.assertIsNotNone(common.read_refusal(cmd, plugin))
+                    self.assertIsNotNone(common.always_refused(cmd))
+
+    def test_the_two_texts_swapped_between_their_databases(self):
+        swapped = [with_sql(READ_DATABASES, common.SQL_READ_SCHEMA),
+                   with_sql(READ_SCHEMA, common.SQL_READ_DATABASES)]
+        # The second read is never of the system database, the first never of a project's.
+        swapped.append(READ_SCHEMA[:6] + ["--database=postgres"] + READ_SCHEMA[7:])
+        self.assertEqual(swapped[0], swapped[2])
+        swapped.append(READ_DATABASES[:6] + ["--database=demo_dev"] + READ_DATABASES[7:])
+        for cmd in swapped:
+            with self.subTest(cmd=" ".join(cmd[6:])):
+                self.assertEqual(common.read_refusal(cmd, DB_COMMAND), SQL_REFUSED)
+
+    def test_the_database_of_the_second_read_is_a_project_s(self):
+        for name in ("demo_dev", "demo_hom", "demo_prd", "my_demo_dev", "a_dev"):
+            cmd = READ_SCHEMA[:6] + ["--database=" + name] + READ_SCHEMA[7:]
+            self.assertIsNone(common.read_refusal(cmd, DB_COMMAND), name)
+        for name in ("postgres", "template0", "template1", "cloudsqladmin", "demo", "Demo_dev",
+                     "demo-dev", "demo_dev;x", 'demo_dev"', "demo_dev x", "_dev", ""):
+            cmd = READ_SCHEMA[:6] + ["--database=" + name] + READ_SCHEMA[7:]
+            with self.subTest(name=name):
+                self.assertEqual(common.read_refusal(cmd, DB_COMMAND), SQL_REFUSED)
+
+    def test_execute_sql_with_any_other_text_is_refused_for_every_sql_skill(self):
+        texts = ["SELECT 1", 'REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC',
+                 'GRANT CONNECT, TEMPORARY ON DATABASE "demo_dev" TO "demo-web@%s.iam"' % P,
+                 'GRANT CREATE ON SCHEMA public TO "demo-web@%s.iam"' % P,
+                 'REVOKE ALL ON SCHEMA public FROM "demo-web@%s.iam"' % P,
+                 "DROP DATABASE demo_dev", "@statements.sql",
+                 common.SQL_READ_DATABASES + "; SELECT 1"]
+        root = os.path.join(PLUGINS, DB_COMMAND)
+        for skill in SQL_SKILLS:
+            self.assertIn(skill, common.WRITE_SHAPES)
+            for text in texts:
+                for base in (READ_DATABASES, READ_SCHEMA):
+                    cmd = with_sql(base, text)
+                    with self.subTest(skill=skill, text=text, database=base[6]):
+                        self.assertEqual(common.write_refusal(skill, cmd, root=root,
+                                                              plugin=DB_COMMAND), SQL_REFUSED)
+                        self.assertEqual(common.always_refused(cmd, skill), SQL_REFUSED)
+                        self.assertEqual(common.read_refusal(cmd, DB_COMMAND), SQL_REFUSED)
+            # And the two reads themselves are no write of it.
+            for cmd in (READ_DATABASES, READ_SCHEMA):
+                self.assertEqual(common.write_refusal(skill, cmd, root=root,
+                                                      plugin=DB_COMMAND), SQL_REFUSED)
+
+    def test_execute_sql_is_refused_wherever_the_word_is(self):
+        for cmd in (["gcloud", "sql", "instances", "execute-sql"],
+                    ["gcloud", "sql", "instances", "execute-sql", "aleogr-shared",
+                     "--sql=SELECT 1"],
+                    ["gcloud", "beta", "sql", "instances", "execute-sql", "aleogr-shared"],
+                    ["gcloud", "alpha", "beta", "sql", "instances", "execute-sql", "x"],
+                    ["gcloud", "sql", "instances", "--project=" + S, "execute-sql", "x"],
+                    ["gcloud", "sql", "--project", S, "instances", "execute-sql"]):
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertEqual(common.always_refused(cmd), SQL_REFUSED)
+                for plugin in (None, DB_COMMAND):
+                    self.assertEqual(common.read_refusal(cmd, plugin), SQL_REFUSED)
+        # A name that only holds the word is not the command.
+        self.assertIsNone(common.read_refusal(
+            ["gcloud", "sql", "instances", "describe", "execute-sql-1", "--project=" + S,
+             "--format=json"]))
+
+    def test_the_keys_of_the_administrator_only(self):
+        k = KEYS_LIST
+        refused = [
+            k[:5] + ["--iam-account=demo-web@%s.iam.gserviceaccount.com" % S] + k[6:],
+            k[:5] + ["--iam-account=aleogr-shared-sql-switch@%s.iam.gserviceaccount.com" % S]
+            + k[6:],
+            k[:5] + ["--iam-account=aleogr-shared-sql-admin@%s.iam.gserviceaccount.com"
+                     % OTHER_SHARED] + k[6:],
+            k[:7] + ["--project=" + OTHER_SHARED] + k[8:],
+            k[:6] + k[7:],  # without --managed-by=user
+            k[:6] + ["--managed-by=system"] + k[7:], k[:6] + ["--managed-by=any"] + k[7:],
+            k[:-1], k[:-1] + ["--format=yaml"], k + ["--limit=1"], k[:7] + k[8:],
+            k[:5] + [k[6], k[5]] + k[7:], k[:1] + ["beta"] + k[1:],
+            k[:5] + ["--iam-account", ADMIN] + k[6:],
+            ["gcloud", "iam", "service-accounts", "keys", "create", "key.json"] + k[5:],
+            ["gcloud", "iam", "service-accounts", "keys", "create", "key.json",
+             "--iam-account=" + ADMIN],
+            ["gcloud", "iam", "service-accounts", "keys", "delete", "0123abcd"] + k[5:],
+            ["gcloud", "iam", "service-accounts", "keys", "get-public-key", "0123abcd"]
+            + k[5:],
+            ["gcloud", "iam", "service-accounts", "keys", "upload", "key.pem"] + k[5:],
+            ["gcloud", "iam", "service-accounts", "keys", "disable", "0123abcd"] + k[5:],
+        ]
+        skills = sorted(common.WRITE_SHAPES) + [None]
+        for cmd in refused:
+            with self.subTest(cmd=" ".join(cmd)):
+                for plugin in (DB_COMMAND, None) + OTHER_COMMANDS:
+                    self.assertIsNotNone(common.read_refusal(cmd, plugin))
+                for skill in skills:
+                    self.assertIsNotNone(common.always_refused(cmd, skill))
+                    self.assertIsNotNone(common.write_refusal(skill, cmd, plugin=DB_COMMAND))
+
+    def test_impersonation_stays_refused_for_everything_else(self):
+        flag = "--impersonate-service-account=" + ADMIN
+        for cmd in (
+                ["gcloud", "sql", "instances", "describe", "aleogr-shared", "--project=" + S,
+                 flag, "--format=json"],
+                ["gcloud", "sql", "users", "list", "--instance=aleogr-shared",
+                 "--project=" + S, flag, "--format=json"],
+                ["gcloud", "projects", "get-iam-policy", S, flag, "--format=json"],
+                ["gcloud", "sql", "databases", "delete", "demo_dev", "--instance=aleogr-shared",
+                 "--project=" + S, flag, "--quiet"],
+                ["gcloud", "auth", "print-access-token", flag],
+                KEYS_LIST + [flag]):
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertIsNotNone(common.read_refusal(cmd, DB_COMMAND))
+                self.assertIsNotNone(common.always_refused(cmd))
+
+    def test_nothing_else_of_the_function_changed(self):
+        # A read of every command is still one, and a secret is still no read here.
+        read = ["gcloud", "sql", "users", "list", "--instance=aleogr-shared",
+                "--project=" + S, "--format=json"]
+        for plugin in (None, DB_COMMAND, "aleogr"):
+            self.assertIsNone(common.read_refusal(read, plugin))
+        secret = ["gcloud", "secrets", "versions", "access", "latest", "--secret=demo-key",
+                  "--project=" + S]
+        self.assertIsNotNone(common.read_refusal(secret, DB_COMMAND))
+        self.assertIsNone(common.read_refusal(secret, "aleogr-dns-cloudflare"))
+        self.assertEqual(common.read_refusal([], DB_COMMAND), "empty command")
+        self.assertIsNotNone(common.read_refusal(["curl", "https://example.com"], DB_COMMAND))
+
+    def test_a_read_written_by_a_module_runs_only_in_the_db_command(self):
+        """End to end: a stand-in module reads the first SQL read through ctx.read. In
+        the db plugin's command it runs; in another command the run ends refused and
+        nothing runs."""
+        module = ('FAMILY, PROVIDER, ACTION = "demo", "demo", "read"\n'
+                  "COMMAND = %r\n\n\n"
+                  "def run(args, ctx):\n"
+                  "    ctx.read(COMMAND)\n"
+                  '    return ctx.result("unchanged", {})\n' % (READ_DATABASES,))
+        for plugin_name, runs in ((DB_COMMAND, True), ("aleogr-cloud-gcp", False)):
+            top = tempfile.mkdtemp()
+            try:
+                root = os.path.join(top, plugin_name)
+                os.makedirs(os.path.join(root, "bin"))
+                os.makedirs(os.path.join(root, "scripts", "skills"))
+                command = os.path.join(root, "bin", plugin_name)
+                shutil.copy(os.path.join(PLUGINS, "aleogr", "bin", "aleogr"), command)
+                shutil.copy(os.path.join(PLUGINS, "aleogr", "scripts", "aleogr_common.py"),
+                            os.path.join(root, "scripts"))
+                open(os.path.join(root, "scripts", "skills", "__init__.py"), "w").close()
+                with open(os.path.join(root, "scripts", "skills",
+                                       "gcp_cloud_sql_database_describe.py"), "w") as f:
+                    f.write(module)
+                with StandIns() as s:
+                    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
+                               PATH=s.dir + os.pathsep + os.path.dirname(sys.executable))
+                    p = subprocess.run(
+                        [sys.executable, command, "gcp-cloud-sql_database-describe"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, env=env, cwd=top)
+                    ran = s.ran()
+                with self.subTest(plugin=plugin_name):
+                    if runs:
+                        self.assertEqual(p.returncode, 0, p.stderr.decode())
+                        self.assertEqual(len(ran), 1)
+                        self.assertIn("execute-sql", ran[0])
+                    else:
+                        self.assertEqual(p.returncode, common.EXIT_SOFTWARE)
+                        self.assertEqual(ran, [])
+            finally:
+                shutil.rmtree(top, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()
