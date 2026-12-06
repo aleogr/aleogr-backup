@@ -8,6 +8,10 @@ OUTPUT "databaseExists": false
 OUTPUT "read": true
 OUTPUT "account": 1, "user": true, "client": true, "instanceUser": true
 OUTPUT "account": 2, "user": false, "client": true, "instanceUser": false
+# The grants of a database that does not exist are not read (stage 6.2a): no SQL read, and the new outputs are null.
+NOT_CALLED ^sql instances execute-sql
+OUTPUT "grants": null$
+OUTPUT "account": 1, .*"grants": null
 # Every scenario of the database skills: the instance is never started, stopped or changed,
 # and the result block holds no e-mail at all (no account address, no user name).
 NOT_CALLED ^sql instances (patch|restart|delete|create)

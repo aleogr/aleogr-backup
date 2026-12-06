@@ -1,0 +1,4 @@
+ERROR: (gcloud.sql.instances.execute-sql) PERMISSION_DENIED: Failed to impersonate [aleogr-shared-sql-admin@aleogr-shared-ab12.iam.gserviceaccount.com]. Make sure the account that's trying to impersonate it has access to the service account itself and the role roles/iam.serviceAccountTokenCreator. This command is authenticated as runner@example.com which is the active account specified by the [core/account] property.
+- '@type': type.googleapis.com/google.rpc.ErrorInfo
+  domain: iam.googleapis.com
+  reason: IAM_PERMISSION_DENIED

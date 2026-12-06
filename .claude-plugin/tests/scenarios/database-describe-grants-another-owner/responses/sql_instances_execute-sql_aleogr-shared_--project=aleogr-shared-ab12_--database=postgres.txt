@@ -1,0 +1,37 @@
+{
+  "messages": [{ "message": "Execution complete. 1 result set(s) returned.", "severity": "INFO" }],
+  "metadata": { "sqlStatementExecutionTime": "0.004s" },
+  "results": [{
+    "columns": [{ "name": "database", "type": "name" }, { "name": "owner", "type": "name" }, { "name": "grantee", "type": "name" }, { "name": "privilege", "type": "text" }, { "name": "admin", "type": "bool" }],
+    "rows": [
+      { "values": [{ "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "CREATE" }, { "value": "true" }] },
+      { "values": [{ "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "demo-api@aleogr-dev-demo-ab12.iam" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "demo-api@aleogr-dev-demo-ab12.iam" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "demo-web@aleogr-dev-demo-ab12.iam" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "demo-web@aleogr-dev-demo-ab12.iam" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "someone" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "someone" }, { "value": "CREATE" }, { "value": "true" }] },
+      { "values": [{ "value": "demo_dev" }, { "value": "someone" }, { "value": "someone" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "other_dev" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "other_dev" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "CREATE" }, { "value": "true" }] },
+      { "values": [{ "value": "other_dev" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "other_dev" }, { "value": "cloudsqlsuperuser" }, { "value": "other-web@aleogr-dev-other-cd34.iam" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "other_dev" }, { "value": "cloudsqlsuperuser" }, { "value": "other-web@aleogr-dev-other-cd34.iam" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "postgres" }, { "value": "cloudsqlsuperuser" }, { "value": "PUBLIC" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "postgres" }, { "value": "cloudsqlsuperuser" }, { "value": "PUBLIC" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "postgres" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "postgres" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "CREATE" }, { "value": "true" }] },
+      { "values": [{ "value": "postgres" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "template0" }, { "value": "cloudsqladmin" }, { "value": "PUBLIC" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "template0" }, { "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "template0" }, { "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "CREATE" }, { "value": "true" }] },
+      { "values": [{ "value": "template0" }, { "value": "cloudsqladmin" }, { "value": "cloudsqladmin" }, { "value": "TEMPORARY" }, { "value": "true" }] },
+      { "values": [{ "value": "template1" }, { "value": "cloudsqlsuperuser" }, { "value": "PUBLIC" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "template1" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "CONNECT" }, { "value": "true" }] },
+      { "values": [{ "value": "template1" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "CREATE" }, { "value": "true" }] },
+      { "values": [{ "value": "template1" }, { "value": "cloudsqlsuperuser" }, { "value": "cloudsqlsuperuser" }, { "value": "TEMPORARY" }, { "value": "true" }] }
+    ]
+  }]
+}

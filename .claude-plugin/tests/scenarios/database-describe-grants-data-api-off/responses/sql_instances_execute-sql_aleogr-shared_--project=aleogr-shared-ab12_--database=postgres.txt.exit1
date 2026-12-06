@@ -1,0 +1,1 @@
+ERROR: (gcloud.sql.instances.execute-sql) HTTPError 400: Invalid request: The instance doesn't allow using ExecuteSql to access this instance. You can allow it by patching the instance with {settings: { dataApiAccess: "ALLOW_DATA_API" }}.
