@@ -10,7 +10,7 @@
 # A model scenario of stage 6.1c-2 (an environment's removal waiting for its confirmation).
 OUTPUT ^\| environment dev \| taken out \| remove \|$
 OUTPUT ^This plan removes the environment dev: its addresses \(demo-api-dev\.aleogr\.dev, demo-dev\.aleogr\.dev\), the database access of api, web, the CI secrets of the repository and the GCP project aleogr-dev-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
-OUTPUT ^This plan removes the database demo_dev if it exists, after a copy kept 30 days: project-apply runs it only with confirmRemove=demo_dev\.$
+OUTPUT ^This plan removes the database demo_dev if it exists, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:dev,demo_dev\.$
 OUTPUT ^project-apply starts the shared instance \(about twelve minutes\); it then runs, charged by the hour, until the night stop\.$
 OUTPUT ^Google keeps a deleted GCP project for 30 days\.$
 OUTPUT ^Nothing was removed: removing the environment dev and the database demo_dev waits for its confirmation\.$

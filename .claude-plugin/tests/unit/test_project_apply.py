@@ -13,6 +13,7 @@ import copy
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -547,6 +548,42 @@ class TestPluginsAndSentences(unittest.TestCase):
         self.assertEqual(a.again(), "/aleogr:project-apply confirm=yes")
         a = skill.Apply({}, FakeCtx(), skill.new_carry())
         self.assertEqual(a.again(), "/aleogr:project-apply")
+
+
+class TestSentencesThatFit(unittest.TestCase):
+    """Found in the real run of stage 6.1c-2: a `how` printed once per item that shares
+    it, and `Nothing is deployed yet` on plans that had not read the services."""
+
+    def apply(self):
+        h = Harness([FakePlan()], {})
+        return TestApply(h.args, h.ctx, h.carry, plan_fn=h.plan, call_fn=h.call)
+
+    def test_a_how_shared_by_several_items_is_printed_once(self):
+        items = [skill.item("components", skill.GENERATE_HOW),
+                 skill.item("ci", skill.GENERATE_HOW),
+                 skill.item("services", "another thing to do")]
+        result = self.apply().answer("pending", items)
+        lines = list(result.lines)
+        self.assertEqual(lines.count(skill.GENERATE_HOW), 1)
+        self.assertEqual(lines.count("another thing to do"), 1)
+        # Each item keeps its `how` in the block.
+        self.assertEqual(result.block["pending"], items)
+
+    def table_lines(self, plan):
+        with mock.patch.object(PP, "answer_lines", return_value=[]):
+            return skill.Apply.table_lines(self.apply(), plan)
+
+    def test_nothing_deployed_is_said_when_the_services_were_read_and_none_answers(self):
+        self.assertEqual(self.table_lines(FakePlan(urls={})), [skill.NOTHING_DEPLOYED])
+
+    def test_nothing_deployed_is_not_said_when_the_services_were_not_read(self):
+        # Before the merge and before the GCP project exists: `urls` is null.
+        not_read = rows(environment_dev=("missing", "create"))
+        self.assertEqual(self.table_lines(FakePlan(urls=None)), [])
+        self.assertEqual(self.table_lines(FakePlan(rows=not_read, urls=None)), [])
+
+    def test_nothing_deployed_is_not_said_when_a_service_answers(self):
+        self.assertEqual(self.table_lines(FakePlan()), [])
 
 
 class TestContinue(unittest.TestCase):

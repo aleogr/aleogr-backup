@@ -1398,7 +1398,9 @@ class Apply(object):
             lines = [l for l in lines if l not in PP.closes_lines(plan.reads)]
         if plan.failure is None:
             row = _row(plan, "environment dev")
-            if row is not None and not removal_row(row) and not plan.outputs.get("urls"):
+            # Only when the services were read and none answers: before the merge, and
+            # before the GCP project exists, they are not read, and nothing is said.
+            if row is not None and not removal_row(row) and plan.outputs.get("urls") == {}:
                 lines.append(NOTHING_DEPLOYED)
         return lines
 
@@ -1493,9 +1495,13 @@ class Apply(object):
             lines += [""] + out
         # The sentence of an address that needs attention is the plan's line under the
         # table: its item keeps the `how` in the block, and the text is not said again.
-        hows = [p["how"] for p in pending
-                if not (str(p.get("item")).startswith("address: ")
-                        and said_in(lines, p["how"]))]
+        # A `how` that several items share is printed once; each item keeps it in the block.
+        hows = []
+        for p in pending:
+            if str(p.get("item")).startswith("address: ") and said_in(lines, p["how"]):
+                continue
+            if p["how"] not in hows:
+                hows.append(p["how"])
         if hows:
             lines += [""] + hows
         addresses = self.address_lines()
