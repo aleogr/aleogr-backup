@@ -1,6 +1,6 @@
 # Stage 6, item 2: the grants inside the shared instance: design
 
-Status: proposed on 2026-12-06, waiting for the owner's approval. The proofs by hand and the plan of 6.2a come after it. Item 2 of stage 6 ([DESIGN.md](../DESIGN.md) section 17), split in two by this design, each with its own plan, pull request and real run:
+Status: approved by the owner on 2026-12-06; the proofs by hand and the plan of 6.2a come next. Item 2 of stage 6 ([DESIGN.md](../DESIGN.md) section 17), split in two by this design, each with its own plan, pull request and real run:
 
 | Part | What it brings | If it goes wrong |
 |---|---|---|
