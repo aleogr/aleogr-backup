@@ -310,6 +310,26 @@ class TestInvocations(Base):
         self.assertEqual(list(calls.made[1][1]),
                          ["projectId", "project", "region", "components", "person", "mode"])
 
+    def test_walks_dev_then_hom_each_with_its_own_project(self):
+        # Stage 6.3a: every declared environment, dev first, each grant with the project
+        # id its own describe returned, never the other environment's.
+        hom = "aleogr-hom-demo-ab12"
+        d = dict(DECL, environments={"dev": {}, "hom": {}})
+        for args in ({"person": PERSON}, {"list": "yes"},
+                     {"person": PERSON, "remove": "yes"}):
+            calls = FakeCalls(describe={"hom": exists(hom)})
+            result, calls = self.run_skill(args, calls, data=d)
+            describes = [a for s, a in calls.made if s == "describe"]
+            self.assertEqual(describes, [{"project": "demo", "environment": "dev"},
+                                         {"project": "demo", "environment": "hom"}])
+            acts = [(s, a["projectId"]) for s, a in calls.made if s != "describe"]
+            cut = calls.made.index(("describe", describes[1])) - 1
+            self.assertTrue(acts)
+            self.assertEqual(set(p for _, p in acts[:cut]), {PID})
+            self.assertEqual(set(p for _, p in acts[cut:]), {hom})
+            self.assertEqual([e["name"] for e in result.block["outputs"]["environments"]],
+                             ["dev", "hom"])
+
     def test_list_in_place_of_person(self):
         result, calls = self.run_skill({"list": "yes"})
         self.assertEqual(calls.made[1], (

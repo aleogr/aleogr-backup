@@ -15,7 +15,7 @@ Free text after the skill name, as `key=value` pairs. Everything else comes from
 
 | Argument | Meaning |
 |---|---|
-| `projectId=<id>` | Optional. The GCP project id of `dev`, when the caller already knows it (`project-apply` passes it after it created or found the project in its run): the plan reads that project by its id instead of searching by labels, which can lag behind a creation. |
+| `projectId=<id>` | Optional. The GCP project id of one environment (the one its id names, `aleogr-<environment>-…`; the other is found by its labels), when the caller already knows it (`project-apply` passes it after it created or found the project in its run): the plan reads that project by its id instead of searching by labels, which can lag behind a creation. |
 | `readCloud=yes` | Optional. Passed only by `project-apply`, in its last plan after it wrote the database check's files in this folder in the same run: the declaration in the repository is this one and only generated files changed here, so the environment's items are read all the same (see "The declaration counts as in the repository", below). |
 
 A `projectId` given for a declaration without `environments` is not used; neither is `readCloud`, but for a declaration with `cloud` (an environment taken out), which it makes count as in the repository by the same rule.

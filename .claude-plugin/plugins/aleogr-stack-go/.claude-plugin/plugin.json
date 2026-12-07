@@ -1,6 +1,6 @@
 {
   "name": "aleogr-stack-go",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Go stack: the starting point of a Go component, its Dockerfile and its database check (GET /db, which answers ok only when the component reaches its database and may create tables in it; a check of an earlier version that nobody changed is replaced), and the removal of those files when nobody changed them.",
   "author": { "name": "aleogr" }
 }
