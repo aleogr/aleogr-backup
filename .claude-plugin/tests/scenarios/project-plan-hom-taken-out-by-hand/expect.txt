@@ -1,0 +1,24 @@
+# Stage 6.3a: hom was made, then taken out of the declaration by hand: the declaration is
+# dev only (as project-plan-addresses-as-declared), and the DNS zone still holds hom's
+# record demo-hom.<domain>, marked aleogr:demo. cloudflare_record-list lists the project's
+# records of every environment; a hom taken out by hand is not seen by this part's plan, so
+# its record is not told in dev's plan: no removals row, the host is not named, nothing is
+# removed, and the plan is as without it.
+OUTPUT ^\| addresses \| as declared \| none \|$
+OUTPUT_NOT ^\| removals
+OUTPUT_NOT demo-hom
+OUTPUT_NOT "removes"
+OUTPUT_NOT Not declared, still there|notDeclared|could not be read|DNS records were not read
+OUTPUT nothing to do
+OUTPUT "status": "unchanged"
+OUTPUT "pending": \[\]
+CALLED ^beta run domain-mappings list --region=us-central1 --project=aleogr-dev-demo-ab12 --format=json$
+CALLED ^curl .* --request GET https://api\.cloudflare\.com/client/v4/zones/0123456789abcdef0123456789abcdef/dns_records\?comment\.exact=aleogr:demo&per_page=100 <<< header
+# Not read by name either: it is not a removal's candidate.
+NOT_CALLED dns_records\?name=demo-hom|--domain=demo-hom
+# Nothing is created, changed or removed, no method but GET, nothing waits.
+NOT_CALLED domain-mappings (create|delete|update|replace)
+NOT_CALLED --request (POST|PUT|PATCH|DELETE)
+NOT_CALLED --force-override|^sleep
+OUTPUT_NOT fixture-key|Bearer|0123456789abcdef
+RESULT_NOT aleogr-shared-ab12

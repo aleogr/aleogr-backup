@@ -1317,16 +1317,19 @@ class Apply(object):
         `idle`: the environment has nothing to do. The carry's environment is always
         entered; another one only by may_enter_next. One before the carry's (a later
         command of a run that went on in a later environment) is passed over when it is
-        idle, so that it never touches the carry."""
+        idle, or when the run may not leave the carry's, so that it never touches the
+        carry and the carry's environment is still worked in."""
         if environment == self.carry["environment"]:
             self.enter(environment)
             return True
         names = self.environments()
         current = self.carry["environment"]
-        if idle and current in names and names.index(environment) < names.index(current):
+        before = (current in names and environment in names
+                  and names.index(environment) < names.index(current))
+        if idle and before:
             return None
         if not self.may_enter_next():
-            return False
+            return None if before else False
         self.enter(environment)
         return True
 
@@ -1476,9 +1479,11 @@ class Apply(object):
         self.last = p
         if p.failure is None and p.outputs.get("urls") is not None:
             self.urls_plan = p
-        if self.start_unknown_now() and p.failure is None and (
-                (p.outputs.get("database") or {}).get("instanceState")
-                in ("starting", "running")):
+        # The shared instance, as any declared environment's view read it (a start asked
+        # in hom is found by hom's database when dev's is not read).
+        if self.start_unknown_now() and p.failure is None and any(
+                ((v.outputs.get("database") or {}).get("instanceState")
+                 in ("starting", "running")) for _e, v in self.env_views(p)):
             self.start_took()
         return p
 

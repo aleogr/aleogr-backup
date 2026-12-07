@@ -1846,6 +1846,6 @@ The destructive command guard has exceptions ONLY for these cases ([section 13.1
 - [ ] **Known limits of stage 6.3a**, accepted:
   - **a folder is made by hand, by the owner**: `gcp_environment-create` never creates one, so the folder `hom` (or `tst/hom`) must exist before the first run that creates the GCP project of `hom`; the plan does not say so beforehand (the item above);
   - **`hom` cannot be taken out by this version**: `project-declare environment=hom remove=yes` is refused, and so is `environment=dev remove=yes` while `hom` is declared; the removal of `hom` is stage 6.3c. `github_variables-remove` still accepts `dev`'s four names only;
-  - **a `hom` taken out of the file by hand is not seen**: the plan reads only the declared environments, so what `hom` made stays in the cloud and nothing says so until 6.3c;
+  - **a `hom` taken out of the file by hand is not seen**: the plan reads only the declared environments, so what `hom` made stays in the cloud and nothing says so until 6.3c. Its DNS records are not told in `dev`'s plan either: a record that names `hom` is never a removal of `dev`;
   - **one GCP project per run**: a new project declared with `dev` and `hom` creates the GCP project of `dev` in one run and that of `hom` in a later one; `hom` is not started while `dev` waits for its APIs or holds a removal;
   - **built and not run**: every path of `hom` is proven by scenarios and unit tests only until the real run.

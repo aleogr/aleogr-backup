@@ -4251,8 +4251,39 @@ class TestTwoEnvironments(unittest.TestCase):
             "GCP_HOM_CI_ACCOUNT=demo-ci@%s.iam.gserviceaccount.com" % HOM_PID,
             "GCP_HOM_IMAGE_PATH=us-central1-docker.pkg.dev/%s/demo" % HOM_PID)))
 
+    def test_dev_not_idle_is_passed_over_while_the_carry_holds_hom(self):
+        # A later command of a run whose carry is hom's and holds the GCP project it
+        # created: dev has something to do, but the run may not leave hom; dev is passed
+        # over and hom's steps still run.
+        c = dict(skill.new_carry(), environment="hom",
+                 project={"id": HOM_PID, "how": "created"})
+        a = skill.Apply({"confirm": "yes"}, FakeCtx(), c)
+        a.environments = lambda: ["dev", "hom"]
+        self.assertIsNone(a.go_to("dev", False))
+        seen = []
+        a.each_environment(lambda e: False, lambda: seen.append(a.env))
+        self.assertEqual(seen, ["hom"])
+        self.assertEqual(c["environment"], "hom")
+        self.assertEqual(c["project"], {"id": HOM_PID, "how": "created"})
+        # A later environment still waits for the carry's: hom held by dev's APIs.
+        c = dict(skill.new_carry(), apisEnabled=True)
+        a = skill.Apply({"confirm": "yes"}, FakeCtx(), c)
+        a.environments = lambda: ["dev", "hom"]
+        self.assertFalse(a.go_to("hom", False))
 
-PUBLIC_DECL2 = dict(DECL2, components=[dict(DECL["components"][0], public=True)])
+    def test_a_start_cut_in_hom_is_found_by_hom_s_database(self):
+        # The start was asked in hom and cut by a limit; dev's database is not read: the
+        # instance found running in hom's view is this run's start, and it costs.
+        c = dict(skill.new_carry(), environment="hom", startAsked=True)
+        plan = FakePlan2(dev_out={"database": None})
+        self.assertIsNone(plan.outputs.get("database"))
+        a = skill.Apply({"confirm": "yes"}, FakeCtx(), c, plan_fn=lambda args: plan)
+        a.make_plan({}, step=False)
+        self.assertTrue(c["startedInstance"])
+        self.assertIn("gcp-cloud-sql_instance-start: updated", a.made)
+
+
+PUBLIC_DECL2 =dict(DECL2, components=[dict(DECL["components"][0], public=True)])
 
 
 class TestAConfirmationOfTheUnion(unittest.TestCase):

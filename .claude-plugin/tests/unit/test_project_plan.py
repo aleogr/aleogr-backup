@@ -4158,5 +4158,51 @@ class TestTwoEnvironments(Base):
         self.assertIs(p.of("dev").reads, p.reads)
         self.assertIs(p.of("hom").reads, p.reads.view("hom"))
 
+    def test_a_record_of_hom_taken_out_by_hand_is_not_told_in_dev(self):
+        # The declaration is dev only (hom taken out by hand): a marked record that names
+        # hom is not dev's, so dev's plan never removes it; dev's and those that name no
+        # environment are told as before.
+        r = reads()
+        r.listed_domain = "aleogr.dev"
+        self.assertEqual(r.decl.environment_names, ["dev"])
+        self.assertFalse(skill.records_environment(r, "demo-hom.aleogr.dev"))
+        self.assertFalse(skill.records_environment(r, "acme.demo-web-hom.aleogr.dev"))
+        for name in ("demo-dev.aleogr.dev", "demo-old-dev.aleogr.dev",
+                     "acme.demo-dev.aleogr.dev", "other.aleogr.dev", "demo.aleogr.dev"):
+            self.assertTrue(skill.records_environment(r, name), name)
+        # With both declared, each record is told by its own environment, as before.
+        r = reads(declaration=self.hom())
+        r.listed_domain = "aleogr.dev"
+        f = r.fork("hom")
+        f.listed_domain = "aleogr.dev"
+        self.assertEqual((skill.records_environment(r, "demo-hom.aleogr.dev"),
+                          skill.records_environment(f, "demo-hom.aleogr.dev")), (False, True))
+        self.assertEqual((skill.records_environment(r, "other.aleogr.dev"),
+                          skill.records_environment(f, "other.aleogr.dev")), (True, False))
+
+    def test_folder_removes_names_no_host_of_an_environment_the_copy_lacks(self):
+        # One unmerged change adds hom and takes web's address away; the repository's copy
+        # is dev only: hom's address never existed, and only dev's is removed.
+        folder = self.hom([WEB])
+        copy_value = decl([dict(WEB, address="component")], environments=True)
+        r = reads(declaration=folder,
+                  checkout=res(state="differs",
+                               data={"repositoryCopy": {"json": True, "value": copy_value}}))
+        r.values = {"keep": 5, "domain": "aleogr.dev"}
+        skill.note_repository_copy(r)
+        self.assertEqual(r.repository_environments, ["dev"])
+        self.assertEqual(skill.folder_removes(r, None), ["demo-web-dev.aleogr.dev"])
+        self.assertEqual(r.copy_hosts, {"web": ["demo-web-dev.aleogr.dev"]})
+        # A copy that declares hom too: both of its hosts.
+        copy_value["environments"]["hom"] = {}
+        r = reads(declaration=folder,
+                  checkout=res(state="differs",
+                               data={"repositoryCopy": {"json": True, "value": copy_value}}))
+        r.values = {"keep": 5, "domain": "aleogr.dev"}
+        skill.note_repository_copy(r)
+        self.assertEqual(skill.folder_removes(r, None),
+                         ["demo-web-dev.aleogr.dev", "demo-web-hom.aleogr.dev"])
+
+
 if __name__ == "__main__":
     unittest.main()

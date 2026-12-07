@@ -4168,13 +4168,15 @@ def host_environment(host, project, domain):
 def records_environment(r, name):
     """Whether a DNS record marked with the project, listed by cloudflare_record-list
     (which lists the project's records of every environment), is told in r's
-    environment (stage 6.3a): with one environment declared, every one; with more, the
-    names of r's environment, and in the first environment's also those that name no
-    declared environment, so that each record is told once, by one environment."""
+    environment (stage 6.3a): with one environment declared, every one that names it or
+    names no environment (a record of an environment taken out of the file by hand is
+    not seen: it stays); with more, the names of r's environment, and in the first
+    environment's also those that name no declared environment, so that each record is
+    told once, by one environment."""
     d = r.decl
     environments = d.environment_names
     if len(environments) < 2:
-        return True
+        return host_environment(name, d.name, r.listed_domain) in (None, r.env)
     named = host_environment(name, d.name, r.listed_domain)
     if named in environments:
         return named == r.env
@@ -4458,8 +4460,11 @@ def folder_removes(r, caller):
         except Invalid:
             return None
     # Every environment the folder declares, dev first (stage 6.3a); for an environment
-    # taken out, dev's.
+    # taken out, dev's. An environment after the first that the copy does not declare
+    # made no address: none of its hosts is named.
     environments = d.environment_names or [TAKEN_OUT]
+    environments = environments[:1] + [e for e in environments[1:]
+                                        if e in (r.repository_environments or [])]
     taken = []
     for environment in environments:
         copy = {"name": d.name,
