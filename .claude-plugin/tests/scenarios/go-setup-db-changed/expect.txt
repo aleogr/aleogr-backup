@@ -1,0 +1,12 @@
+# db.go was changed by hand (it is neither the check of today nor the one of before stage
+# 6.2b): it is left as it is, with the line. db_test.go is the one of today.
+OUTPUT "mode": "apply"
+OUTPUT "status": "unchanged"
+OUTPUT "database": "present"
+OUTPUT ^web/db\.go was changed by hand and is left as it is: its check may not say whether tables can be created\.$
+OUTPUT_NOT earlier version
+FILE web/db.go "database: fine\\n"
+FILE_NOT web/db.go tables can be created
+FILE web/db_test.go ^func TestDBAnswer\(
+SAME_FILE web/db_test.go .claude-plugin/plugins/aleogr-stack-go/files/db_test.go.tmpl
+NOT_CALLED ^go

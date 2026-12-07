@@ -1,0 +1,16 @@
+# db.go and db_test.go are still the check of before stage 6.2b, byte for byte: the plan
+# would write both again, says so in its line, and writes nothing.
+OUTPUT "mode": "plan"
+OUTPUT "status": "would-create"
+OUTPUT "database": "would-write"
+OUTPUT "route": "present"
+OUTPUT "modules": "present"
+OUTPUT ^The database check: web/db\.go and web/db_test\.go would be written; web/main\.go already has the route GET /db; the modules are already required\.$
+OUTPUT ^The check of web/db\.go is the one of an earlier version: it would be replaced\.$
+OUTPUT_NOT changed by hand
+FILE web/db.go "database: ok\\n"
+FILE_NOT web/db.go tables can be created
+FILE_NOT web/db_test.go TestDBAnswer
+SAME_FILE web/db.go .claude-plugin/plugins/aleogr-stack-go/files/earlier/db.go.tmpl
+SAME_FILE web/db_test.go .claude-plugin/plugins/aleogr-stack-go/files/earlier/db_test.go.tmpl
+NOT_CALLED ^go

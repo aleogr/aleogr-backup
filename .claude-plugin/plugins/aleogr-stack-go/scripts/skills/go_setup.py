@@ -35,6 +35,13 @@ ARGUMENTS = ("component", "path", "version", "module", "dockerfile", "database",
 # remove=yes (stage 6.1b) takes only these.
 REMOVE_ARGUMENTS = ("component", "path", "version", "remove", "mode")
 DB_MODULES = ("cloud.google.com/go/cloudsqlconn", "github.com/jackc/pgx/v5")
+# The states of db.go and db_test.go in a module that exists (stage 6.2b), and those the
+# proposal writes: a missing file, and one still the template of before stage 6.2b.
+CHECK_STATES = ("missing", "current", "earlier", "changed")
+TO_WRITE = ("missing", "earlier")
+EARLIER_LINE = ("The check of %s is the one of an earlier version: it would be replaced.")
+CHANGED_LINE = ("%s was changed by hand and is left as it is: its check may not say whether "
+                "tables can be created.")
 EARLIEST_GO = (1, 22)
 
 _COMPONENT = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
@@ -273,9 +280,9 @@ class Survey(object):
 
     kind: "existing" (the module exists), "new" (no module and no Go file) or "pending"
     (Go files and no go.mod). dockerfile: "present", "missing" or None (not looked at).
-    For database=yes on an existing module: db_go and db_test_go ("present" or
-    "missing"), route ("plain", "present" or "manual") and modules ("present",
-    "to-add" or "not-needed").
+    For database=yes on an existing module: db_go and db_test_go (one of CHECK_STATES:
+    "missing", "current", "earlier" or "changed"), route ("plain", "present" or
+    "manual") and modules ("present", "to-add" or "not-needed").
     """
 
     def __init__(self):
@@ -339,18 +346,32 @@ def survey(args, ctx):
     return s
 
 
+def check_state(name, file_name, component, files):
+    """The state of the check's file `name` (db.go or db_test.go): `missing`, `current`
+    (byte for byte the template of today), `earlier` (byte for byte the template of
+    before stage 6.2b, kept under files/earlier/ only to be compared) or `changed`
+    (anything else: somebody's). Raises OSError when the file cannot be read."""
+    if read_file(name) is None:
+        return "missing"
+    if same_bytes(name, os.path.join(files, file_name + ".tmpl"), component):
+        return "current"
+    if same_bytes(name, os.path.join(files, "earlier", file_name + ".tmpl"), component):
+        return "earlier"
+    return "changed"
+
+
 def _survey_check(args, ctx, path, s):
     """The reads of step 5: db.go, db_test.go, main.go against the templates, the
     modules."""
     component = args["component"]
+    files = ctx.plugin_path("files")
     for attr, name in (("db_go", "db.go"), ("db_test_go", "db_test.go")):
         try:
-            text = read_file(os.path.join(path, name))
+            state = check_state(os.path.join(path, name), name, component, files)
         except OSError:
             raise StepFailed("%s/%s could not be read; nothing was written." % (path, name), s)
-        setattr(s, attr, "missing" if text is None else "present")
+        setattr(s, attr, state)
     main = os.path.join(path, "main.go")
-    files = ctx.plugin_path("files")
     if same_bytes(main, os.path.join(files, "main.go.tmpl"), component):
         s.route = "plain"
     elif same_bytes(main, os.path.join(files, "main-database.go.tmpl"), component):
@@ -363,7 +384,7 @@ def _survey_check(args, ctx, path, s):
     names = [e.split("@")[0] for e in args["modules"].split(",")]
     if required_modules(s.go_mod, names) == set(names):
         s.modules = "present"
-    elif s.db_go == "missing" or imports_any(path, names):
+    elif s.db_go in TO_WRITE or imports_any(path, names):
         s.modules = "to-add"
     else:
         s.modules = "not-needed"
@@ -441,6 +462,21 @@ def _dockerfile_clause(path, dockerfile, would):
     return "%s/Dockerfile is not written" % path
 
 
+def _first_in(path, s, state):
+    """<path>/db.go when db.go is in `state`, else <path>/db_test.go when it is, else
+    None: the one file the line of that state names."""
+    for name, value in (("db.go", s.db_go), ("db_test.go", s.db_test_go)):
+        if value == state:
+            return "%s/%s" % (path, name)
+    return None
+
+
+def _changed_lines(path, s):
+    """The line of a check's file changed by hand, which is left as it is."""
+    changed = _first_in(path, s, "changed")
+    return [CHANGED_LINE % changed] if changed else []
+
+
 def plan(args, ctx, s):
     path = _path(args)
     docker = args.get("dockerfile") == "yes"
@@ -484,7 +520,7 @@ def plan(args, ctx, s):
     check = (None, None, None)
     if database:
         missing = [n for n, v in (("db.go", s.db_go), ("db_test.go", s.db_test_go))
-                   if v == "missing"]
+                   if v in TO_WRITE]
         db = "would-write" if missing else "present"
         route = {"plain": "would-add", "present": "present", "manual": "manual"}[s.route]
         modules = {"to-add": "would-add", "present": "present",
@@ -516,6 +552,10 @@ def plan(args, ctx, s):
             parts.append("the modules are not needed, since the component's code does not "
                          "import them")
         lines.append("The database check: " + "; ".join(parts) + ".")
+        earlier = _first_in(path, s, "earlier")
+        if earlier:
+            lines.append(EARLIER_LINE % earlier)
+        lines += _changed_lines(path, s)
     status = "would-create" if changes else "unchanged"
     return ctx.result(status, _outputs(args, path, docker, database, dockerfile, check),
                       pending=pending, cost=COST, lines=lines)
@@ -619,7 +659,7 @@ class Apply(object):
         self.db = self.route = self.modules = None
         self.modules_removed = False
         if self.database and not self.new:
-            if s.db_go == "present" and s.db_test_go == "present":
+            if s.db_go not in TO_WRITE and s.db_test_go not in TO_WRITE:
                 self.db = "present"
             self.route = {"present": "present", "manual": "manual"}.get(s.route)
             self.modules = {"present": "present", "not-needed": "not-needed"}.get(s.modules)
@@ -715,7 +755,7 @@ class Apply(object):
                          % path)
         parts.append(modules)
         lines.append("The database check: " + "; ".join(parts) + ".")
-        return lines
+        return lines + _changed_lines(path, self.s)
 
     # The steps
 
@@ -754,7 +794,7 @@ class Apply(object):
         """The writes of step 5: the check's files in a module that already existed."""
         s = self.s
         for name, state in (("db_test.go", s.db_test_go), ("db.go", s.db_go)):
-            if state != "missing":
+            if state not in TO_WRITE:
                 continue
             self.write_check(name, name + ".tmpl", ())
             self.db = "written"
@@ -864,7 +904,8 @@ def has_work(args, s):
     if args.get("dockerfile") == "yes" and s.dockerfile == "missing":
         return True
     return args.get("database") == "yes" and (
-        "missing" in (s.db_go, s.db_test_go) or s.route == "plain" or s.modules == "to-add")
+        s.db_go in TO_WRITE or s.db_test_go in TO_WRITE or s.route == "plain"
+        or s.modules == "to-add")
 
 
 def apply(args, ctx, s):
@@ -894,7 +935,8 @@ def apply(args, ctx, s):
 # <path>: `same` when it is a regular file (not a link) byte for byte what this skill
 # writes (the templates filled with the component's name, its version and, for go.mod, a
 # module github.com/<owner>/<repository>/<path>; main.go with or without the route of the
-# database), `changed` when it is anything else, `absent` when there is none. mode=apply
+# database; db.go and db_test.go as the templates of today or of before stage 6.2b, kept
+# under files/earlier/), `changed` when it is anything else, `absent` when there is none. mode=apply
 # removes the `same` ones through ctx.remove_file (FILE_REMOVES); go.sum and every other
 # file are never named. `stays`: anything else is left in the folder.
 
@@ -953,7 +995,7 @@ def generated(name, file_name, args, ctx, path):
     component, version = args["component"], args["version"]
 
     def template(tmpl):
-        return _read_bytes(ctx.plugin_path("files", tmpl))
+        return _read_bytes(ctx.plugin_path("files", *tmpl.split("/")))
 
     if file_name == "go.mod":
         # The module is not an argument here: any module go_setup accepts for this
@@ -971,8 +1013,10 @@ def generated(name, file_name, args, ctx, path):
     if file_name == "Dockerfile":
         return have == DOCKERFILE.replace("{{GO_VERSION}}", version).encode("utf-8")
     tmpls = {"main.go": ("main.go.tmpl", "main-database.go.tmpl"),
-             "main_test.go": ("main_test.go.tmpl",), "db.go": ("db.go.tmpl",),
-             "db_test.go": ("db_test.go.tmpl",)}[file_name]
+             "main_test.go": ("main_test.go.tmpl",),
+             # The check of today, or the one of before stage 6.2b: nobody's change.
+             "db.go": ("db.go.tmpl", "earlier/db.go.tmpl"),
+             "db_test.go": ("db_test.go.tmpl", "earlier/db_test.go.tmpl")}[file_name]
     return any(have == template(t).replace(b"{{COMPONENT}}", component.encode("utf-8"))
                for t in tmpls)
 

@@ -110,6 +110,28 @@ class TestWhatIsRemoved(Folder):
                 self.assertEqual(states(r)["web/main.go"], "same")
                 self.assertFalse(os.path.exists("web/main.go"))
 
+    def test_the_check_of_today_and_of_before_stage_6_2b(self):
+        # db.go and db_test.go: the templates of today or the ones kept under
+        # files/earlier/, in any mix, are nobody's change; anything else is.
+        for db, db_test in (("db.go.tmpl", "db_test.go.tmpl"),
+                            ("earlier/db.go.tmpl", "earlier/db_test.go.tmpl"),
+                            ("earlier/db.go.tmpl", "db_test.go.tmpl")):
+            with self.subTest(db=db, db_test=db_test):
+                self.generated()
+                self.write("web/db.go", filled(db))
+                self.write("web/db_test.go", filled(db_test))
+                r, ctx = self.remove()
+                self.assertEqual((states(r)["web/db.go"], states(r)["web/db_test.go"]),
+                                 ("same", "same"))
+                self.assertEqual(os.listdir("web"), [])
+        self.generated()
+        self.write("web/db.go", filled("earlier/db.go.tmpl") + b"\n")
+        self.write("web/db_test.go", filled("earlier/db_test.go.tmpl")[:-1])
+        r, ctx = self.remove()
+        self.assertEqual((states(r)["web/db.go"], states(r)["web/db_test.go"]),
+                         ("changed", "changed"))
+        self.assertEqual(sorted(os.listdir("web")), ["db.go", "db_test.go"])
+
     def test_what_go_setup_writes_is_what_is_removed(self):
         # The round trip: go_setup writes a new component, remove=yes takes it all back.
         args = dict(base.ARGS, dockerfile="yes", mode="apply")

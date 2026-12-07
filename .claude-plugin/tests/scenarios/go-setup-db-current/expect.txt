@@ -1,0 +1,14 @@
+# db.go and db_test.go are the check of today: nothing is written and no go command runs.
+OUTPUT "mode": "apply"
+OUTPUT "status": "unchanged"
+OUTPUT "database": "present"
+OUTPUT "route": "present"
+OUTPUT "modules": "present"
+OUTPUT ^The database check: web/db\.go and web/db_test\.go are already there; web/main\.go already has the route GET /db; the modules are already required\.$
+OUTPUT_NOT earlier version
+OUTPUT_NOT changed by hand
+FILE web/db.go "database: ok, tables can be created\\n"
+FILE web/db_test.go ^func TestDBAnswer\(
+SAME_FILE web/db.go .claude-plugin/plugins/aleogr-stack-go/files/db.go.tmpl
+SAME_FILE web/db_test.go .claude-plugin/plugins/aleogr-stack-go/files/db_test.go.tmpl
+NOT_CALLED ^go
