@@ -1,0 +1,7 @@
+# dev is not taken out while hom is declared: it fails, and the file is as it was.
+OUTPUT "status": "failed"
+OUTPUT ^The environment hom is declared: dev is not taken out before it\.$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .aleogr/project.json "address": "project"
+OUTPUT "changes": \[\]
+NOT_CALLED .

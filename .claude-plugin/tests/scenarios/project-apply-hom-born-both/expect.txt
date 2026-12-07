@@ -1,0 +1,21 @@
+# As project-apply-environment-new-project, with hom declared too: neither GCP project exists.
+# One confirmed run creates dev's GCP project only (a run creates at most one), makes dev's
+# ground in it and stops before hom, whose project waits for a later run: nothing of hom is
+# created, the last table shows hom's rows after dev's, and the answer names what is left in each.
+CALLED ^projects create aleogr-dev-demo-[a-z0-9]{4} .*--folder=444444444444
+COUNT 1 ^projects create 
+AT_MOST 1 ^projects create 
+NOT_CALLED ^projects create aleogr-hom|^resource-manager folders list .*displayName=hom
+NOT_CALLED aleogr-hom-
+COUNT 4 ^gh secret set GCP_
+NOT_CALLED ^gh secret set GCP_HOM_
+OUTPUT ^This run creates the GCP project of dev, whose id is permanent\.$
+OUTPUT ^\| services \| missing: api, web \| create \|$
+OUTPUT ^\| environment hom \| missing \| create \|$
+OUTPUT ^\| ci secrets hom \| follows the environment \| none \|$
+OUTPUT "item": "services", "reason": "manual", "how": "the GCP project aleogr-dev-demo-[a-z0-9]{4} was created in this run: [^"]*only when that plan shows environment dev as exists"
+OUTPUT "item": "environment hom", "reason": "manual", "how": "the next run creates the GCP project of hom, whose id is permanent: read this plan, then run /aleogr:project-apply confirm=yes"
+OUTPUT_NOT ^In hom:
+OUTPUT "status": "updated"
+OUTPUT_NOT "item": "verify"
+NOT_CALLED ^run deploy|--method|^gh pr create|^git (switch|add|commit|-c credential)

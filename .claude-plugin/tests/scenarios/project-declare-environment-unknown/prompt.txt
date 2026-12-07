@@ -1,1 +1,1 @@
-/aleogr:project-declare environment=hom
+/aleogr:project-declare environment=prd

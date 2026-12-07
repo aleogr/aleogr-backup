@@ -1,0 +1,30 @@
+# dev is as declared; hom's GCP project exists with billing and nothing inside it (its APIs off,
+# no image repository, no CI identity, no service, none of its four CI secrets). One confirmed run
+# makes hom's ground in the order of dev's: the APIs, the image repository and its cleanup policy,
+# the CI identity, its push access, the services, then the four GCP_HOM_* secrets, all in hom's
+# GCP project. No secret of dev is written, and nothing of dev is changed.
+CALLED ^services enable .* --project=aleogr-hom-demo-ab12$
+CALLED ^artifacts repositories create demo --project=aleogr-hom-demo-ab12 
+CALLED ^iam workload-identity-pools providers create-oidc github --project=aleogr-hom-demo-ab12 
+CALLED ^artifacts repositories add-iam-policy-binding demo .*--project=aleogr-hom-demo-ab12 --member=serviceAccount:demo-ci@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com
+ORDER ^services enable >> ^artifacts repositories create
+ORDER ^artifacts repositories create >> ^artifacts repositories set-cleanup-policies
+ORDER ^artifacts repositories set-cleanup-policies >> ^iam service-accounts create demo-ci
+ORDER ^iam service-accounts create demo-ci >> ^artifacts repositories add-iam-policy-binding
+ORDER ^artifacts repositories add-iam-policy-binding >> ^run deploy demo-api
+ORDER ^run deploy demo-web >> ^gh secret set
+CALLED ^gh secret set GCP_HOM_PROJECT_ID --repo example-org/demo --body aleogr-hom-demo-ab12$
+CALLED ^gh secret set GCP_HOM_CI_ACCOUNT --repo example-org/demo --body demo-ci@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com$
+CALLED ^gh secret set GCP_HOM_IMAGE_PATH --repo example-org/demo --body us-central1-docker\.pkg\.dev/aleogr-hom-demo-ab12/demo$
+CALLED ^gh secret set GCP_HOM_WIF_PROVIDER --repo example-org/demo --body projects/223456789012/
+COUNT 4 ^gh secret set GCP_HOM_
+AT_MOST 4 ^gh secret set 
+NOT_CALLED ^gh secret set GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH) 
+NOT_CALLED ^gh secret set .*aleogr-dev-demo-ab12
+NOT_CALLED ^(services enable|artifacts repositories (create|set-cleanup-policies|add-iam-policy-binding)|iam (service-accounts|workload-identity-pools)( providers)? (create|create-oidc|add-iam-policy-binding|update-oidc)|run deploy|run services add-iam-policy-binding|iap web add-iam-policy-binding) .*aleogr-dev-demo-ab12
+NOT_CALLED ^projects create|--method|^gh pr create|^git (switch|add|commit|-c credential)
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT ^\| ci secrets hom \| as declared \| none \|$
+OUTPUT ^nothing to do$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]

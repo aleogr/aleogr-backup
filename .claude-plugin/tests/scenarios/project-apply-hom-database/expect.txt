@@ -1,0 +1,36 @@
+# web uses the database. In dev it is as declared; in hom the database demo_hom, web's user, its
+# roles on the shared project and its service's settings are missing, and the shared instance is
+# stopped. One confirmed run starts the instance once, then makes demo_hom, the user of hom's
+# account, its roles and the settings of hom's service, each by hom's names; nothing of demo_dev
+# or of dev's account is created, granted or changed. The last plan has nothing to do in either.
+AT_MOST 1 ^sql instances patch
+CALLED ^sql instances patch aleogr-shared --project=aleogr-shared-ab12 --activation-policy=ALWAYS
+ORDER ^sql instances patch >> ^sql databases create demo_hom
+CALLED ^sql databases create demo_hom --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+CALLED ^sql users create demo-web@aleogr-hom-demo-ab12\.iam --instance=aleogr-shared
+CALLED ^projects add-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:demo-web@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.client
+CALLED ^projects add-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:demo-web@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.instanceUser
+CALLED ^run services update demo-web --update-env-vars=\^##\^DB_INSTANCE=aleogr-shared-ab12:us-central1:aleogr-shared##DB_NAME=demo_hom##DB_USER=demo-web@aleogr-hom-demo-ab12\.iam --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+ORDER ^sql databases create >> ^sql users create
+ORDER ^sql users create >> ^projects add-iam-policy-binding
+ORDER ^projects add-iam-policy-binding >> ^run services update demo-web
+COUNT 1 ^sql databases create
+AT_MOST 1 ^sql databases create
+AT_MOST 1 ^sql users create
+AT_MOST 2 ^projects add-iam-policy-binding
+AT_MOST 1 ^run services update
+NOT_CALLED ^sql databases create demo_dev|^sql users create demo-web@aleogr-dev|add-iam-policy-binding .*demo-web@aleogr-dev|DB_NAME=demo_dev|^run services update .*--project=aleogr-dev-demo-ab12
+NOT_CALLED activation-policy=NEVER|^sql instances (restart|create|delete)|--password|set-password
+NOT_CALLED ^gh (variable|secret) set|^run deploy|^gh pr create|^git (switch|add|commit|-c credential)|^go 
+OUTPUT ^gcp-cloud-sql_instance-start: updated$
+OUTPUT ^gcp-cloud-sql_database-create: created$
+OUTPUT This run started the shared database instance: it runs, charged by the hour, until the night stop\.
+OUTPUT ^\| database \| as declared \| none \|$
+OUTPUT ^\| database hom \| as declared \| none \|$
+OUTPUT ^web: https://demo-web-223456789012\.us-central1\.run\.app/db$
+OUTPUT ^nothing to do$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT "action": "(project-plan|database-describe|database-create|access-grant|instance-start|deploy-setup|instance-switch-setup)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|\.iam"

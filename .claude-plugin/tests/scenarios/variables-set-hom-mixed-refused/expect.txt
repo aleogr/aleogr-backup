@@ -1,0 +1,8 @@
+NOT_CALLED ^gh secret set
+NOT_CALLED ^gh secret list
+NOT_CALLED ^gh variable
+NOT_CALLED ^gh secret (delete|remove)
+OUTPUT "status": "failed"
+OUTPUT "set": \[\]
+OUTPUT it names CI secrets of dev and hom
+RESULT_NOT aleogr-dev-demo-ab12|aleogr-hom-demo-ab12|210987654321|us-central1|demo-ci@

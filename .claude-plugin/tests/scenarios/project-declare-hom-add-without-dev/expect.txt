@@ -1,0 +1,8 @@
+# hom is declared only beside dev: on a declaration with no environment it fails, and the
+# file is as it was (the components list is still the last key).
+OUTPUT "status": "failed"
+OUTPUT ^.environment=hom. needs the environment .dev., which the declaration does not have: give .environment=dev. first\.$
+FILE .aleogr/project.json ^  \]$
+FILE_NOT .aleogr/project.json environments|hom
+OUTPUT "changes": \[\]
+NOT_CALLED .

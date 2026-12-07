@@ -1,0 +1,13 @@
+CALLED ^gh secret list --repo example-org/example-repo --json name
+NOT_CALLED ^gh variable
+NOT_CALLED ^gh secret (delete|remove)
+NOT_CALLED ^gh secret set (GCP_PROJECT_ID|GCP_WIF_PROVIDER|GCP_CI_ACCOUNT|GCP_IMAGE_PATH|OTHER_TOKEN)
+RESULT_NOT aleogr-hom-demo-ab12|210987654321|us-central1|demo-ci@|OTHER_TOKEN
+ORDER ^gh secret list >> ^gh secret set
+CALLED ^gh secret set GCP_HOM_CI_ACCOUNT --repo example-org/example-repo --body demo-ci@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com$
+CALLED ^gh secret set GCP_HOM_IMAGE_PATH --repo example-org/example-repo --body us-central1-docker\.pkg\.dev/aleogr-hom-demo-ab12/demo$
+CALLED ^gh secret set GCP_HOM_PROJECT_ID --repo example-org/example-repo --body aleogr-hom-demo-ab12$
+CALLED ^gh secret set GCP_HOM_WIF_PROVIDER --repo example-org/example-repo --body projects/210987654321/
+OUTPUT "status": "updated"
+OUTPUT "set": \["GCP_HOM_CI_ACCOUNT", "GCP_HOM_IMAGE_PATH", "GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER"\]
+OUTPUT "already": \[\]

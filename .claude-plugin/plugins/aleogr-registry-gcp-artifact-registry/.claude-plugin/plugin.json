@@ -1,6 +1,6 @@
 {
   "name": "aleogr-registry-gcp-artifact-registry",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Artifact Registry family: a project's Docker image repository in its own Google Cloud project, and the removal of the images of a component no longer declared (never a declared component's).",
   "author": { "name": "aleogr" }
 }

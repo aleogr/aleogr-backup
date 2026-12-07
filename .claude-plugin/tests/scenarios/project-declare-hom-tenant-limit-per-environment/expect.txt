@@ -1,0 +1,7 @@
+# The limit of tenants is judged per environment: dev has 20, and hom takes its first.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.hom\.tenants\.$
+FILE .aleogr/project.json "hom": \{ "tenants": \["more"\] \} \}$
+FILE .aleogr/project.json "dev": \{ "tenants": \["t0", .*"t19"\] \}, "hom"
+OUTPUT "changes": \["environments\.hom\.tenants"\]
+NOT_CALLED .

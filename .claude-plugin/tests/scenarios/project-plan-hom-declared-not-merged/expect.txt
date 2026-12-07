@@ -1,0 +1,21 @@
+# hom was declared here and the change is not merged: the repository's copy has dev alone. The
+# declaration is to propose, and the rows of both environments wait for the merge, dev's then
+# hom's, by today's words. Nothing in the cloud is read, in either environment.
+CALLED ^gh api repos/example-org/demo/contents/\.aleogr/project\.json
+OUTPUT ^\| declaration \| changed here \| propose \|$
+OUTPUT ^\| environment dev \| not checked until the change is merged \| none \|$
+OUTPUT ^\| apis \| not checked until the change is merged \| none \|$
+OUTPUT ^\| ci secrets \| not checked until the change is merged \| none \|$
+OUTPUT ^\| environment hom \| not checked until the change is merged \| none \|$
+OUTPUT ^\| apis hom \| not checked until the change is merged \| none \|$
+OUTPUT ^\| registry hom \| not checked until the change is merged \| none \|$
+OUTPUT ^\| ci identity hom \| not checked until the change is merged \| none \|$
+OUTPUT ^\| services hom \| not checked until the change is merged \| none \|$
+OUTPUT ^\| ci secrets hom \| not checked until the change is merged \| none \|$
+OUTPUT "item": "ci secrets hom", "state": "not checked until the change is merged", "action": "none" \}\s*$
+OUTPUT "repositoryEnvironments": \["dev"\]
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": null \}
+NOT_CALLED ^(projects|services|artifacts|iam|billing|run)( |$)
+OUTPUT "status": "would-update"
+OUTPUT_NOT nothing to do
+NOT_CALLED --method|^gh repo|^gh pr create|^git (switch|add|commit|push|-c credential)

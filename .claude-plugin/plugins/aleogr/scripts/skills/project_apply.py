@@ -186,28 +186,34 @@ PROJECT_STAYS_BLOCKED = ("The GCP project %s stays: it holds what this tooling d
 PROJECT_STAYS_KEPT = ("The GCP project %s stays: the plan found something of the environment "
                       "outside it that this tooling does not remove.")
 PROJECT_NOT_REMOVED = "The GCP project %s was not removed."
-PROJECT_CHANGED = ("The GCP project of dev that the plan finds now is not the one this run "
-                   "began with: nothing more was removed.")
-ENVIRONMENT_HOW = ("the environment dev was not all removed: run /aleogr:project-plan, which "
-                   "shows what is left of it")
+# Of an environment taken out (dev's alone in stage 6.3a: PP.TAKEN_OUT).
+PROJECT_CHANGED = ("The GCP project of " + PP.TAKEN_OUT + " that the plan finds now is not "
+                   "the one this run began with: nothing more was removed.")
+ENVIRONMENT_HOW = ("the environment " + PP.TAKEN_OUT + " was not all removed: run "
+                   "/aleogr:project-plan, which shows what is left of it")
 PROJECT_HOW = ("the GCP project %s was not removed: run /aleogr:project-plan, which shows "
                "what holds it")
-ENVIRONMENT_REMOVES_SHORT = ("Applying this after the merge removes the environment dev, "
-                             "under confirmRemove.")
+ENVIRONMENT_REMOVES_SHORT = ("Applying this after the merge removes the environment "
+                             + PP.TAKEN_OUT + ", under confirmRemove.")
 FOLDER_REMOVES_SHORT = "Applying this removes addresses, under confirmRemove."
 FOLDER_REMOVES_LIMIT = 140
 COMPONENTS_REMOVES_SHORT = ("Applying this removes components and their addresses, under "
                             "confirmRemove.")
 GO_STAYS = ("The folder %s stays and is no longer built or deployed: it is the owner's to "
             "remove.")  # go_setup's own sentence, passed on
-CREATION_NOTICE = ("The next run creates a Google Cloud project, the GCP project of dev, whose "
+# Stage 6.3a: the sentences of a GCP project take the environment's name (the first %s).
+CREATION_NOTICE = ("The next run creates a Google Cloud project, the GCP project of %s, whose "
                    "id is permanent, with its APIs, the image repository %s with its cleanup "
                    "policy, and the CI identity %s-ci with push access to it.")
+# Each later environment whose GCP project is missing too: a run creates at most one.
+CREATION_LATER = ("The GCP project of %s is created the same way by a later run: each GCP "
+                  "project takes its own run.")
 MAKES_IN_CLOUD = "With confirm=yes, this run makes in Google Cloud: %s."
 START_NEEDS_CONFIRM = ("With confirm=yes, this run starts the shared database instance (about "
                        "twelve minutes); it then runs, charged by the hour, until the night "
                        "stop.")
-CREATES_LINE = "This run creates the GCP project of dev, whose id is permanent."
+CREATES_SENTENCE = "This run creates the GCP project of %s, whose id is permanent."
+CREATES_LINE = CREATES_SENTENCE % PP.DECLARED_ENVIRONMENTS[0]  # the first environment's
 PROPOSAL_WARNING = ("Applying this change after the merge creates a Google Cloud project, whose "
                     "id is permanent.")
 ADDRESS_WARNING = "Applying this after the merge makes the addresses public names."
@@ -294,10 +300,11 @@ INSTANCE_LIMIT = ("The shared instance did not accept calls after 30 tries, abou
                   "waits; nothing after it was made.")
 INSTANCE_WAIT_NOT_RUN = ("The wait for the shared instance started in this run could not be "
                          "run; nothing after it was made.")
+# The last %s: the row of the environment (PP.environment_item), `environment dev`.
 CREATION_NOT_VISIBLE = ("The GCP project %s was %s in this run, but the search by labels does "
                         "not show it yet: wait a minute, run /aleogr:project-plan, and run "
-                        "/aleogr:project-apply confirm=yes only when that plan shows environment "
-                        "dev as exists.")
+                        "/aleogr:project-apply confirm=yes only when that plan shows %s as "
+                        "exists.")
 
 # Prescribed items' `how`s
 CONFIRM_HOW = "/aleogr:project-apply confirm=yes"
@@ -311,15 +318,14 @@ AFTER_MERGE_HOW = ("%s wait for the run after the merge: merge the pull request,
                    "for)")
 VERIFY_HOW = "/aleogr:project-plan"
 GENERATE_HOW = "run /aleogr:project-apply confirm=yes to generate the components"
-BIRTH_ENVIRONMENT_HOW = ("the next run creates the GCP project of dev, whose id is permanent: "
+BIRTH_ENVIRONMENT_HOW = ("the next run creates the GCP project of %s, whose id is permanent: "
                          "read this plan, then run /aleogr:project-apply confirm=yes")
 CREATION_WAIT = ("the GCP project %s was %s in this run: wait a minute, run "
                  "/aleogr:project-plan, and run /aleogr:project-apply confirm=yes only when that "
-                 "plan shows environment dev as exists")
+                 "plan shows %s as exists")
 NOT_VISIBLE_HOW = ("the GCP project %s was %s in this run and is not visible to the search by "
                    "labels yet: wait a minute, run /aleogr:project-plan, and run "
-                   "/aleogr:project-apply confirm=yes only when that plan shows environment dev "
-                   "as exists")
+                   "/aleogr:project-apply confirm=yes only when that plan shows %s as exists")
 APIS_HOW = ("the APIs were just enabled and may need a minute: wait a minute, then run "
             "/aleogr:project-apply confirm=yes")
 APIS_HOW_CREATED = "the APIs were just enabled and may need a minute; %s"
@@ -430,8 +436,10 @@ RECORDS_NOT_MADE = ("The DNS records could not be read or made: the read of the 
 ADDRESSES_NOT_ALL_MADE = "The addresses were not all made; nothing after them was made."
 WAITING_FOR_CERTIFICATE = " (waiting for the certificate)"
 
-ENVIRONMENT_ITEMS = ("environment dev", "apis", "registry", "ci identity", "services",
-                     "addresses", "database", "ci secrets")
+# The rows an environment's sub-steps make, after its own row (`environment <name>`), by
+# today's names; a row of hom is named by PP.row_name (environment_row).
+ENVIRONMENT_ITEMS = ("apis", "registry", "ci identity", "services", "addresses", "database",
+                     "ci secrets")
 OWNER_ACTIONS = ("fix by hand", "prepare the login", PP.PREPARE_PLATFORM)
 # What the address skills say of a host in mode=apply: a host goes on to its DNS record
 # only when its mapping exists; its record is made when it ends `ready` or `created`.
@@ -487,14 +495,49 @@ def address_batches(hosts):
 
 def removal_row(row):
     """A row of what the plan removes, which only confirmRemove confirms: `removals`
-    (stage 6.1a), or the one row of an environment taken out (stage 6.1c-2)."""
-    return row[0] == "removals" or (row[0] == PP.ENVIRONMENT_ITEM and row[1] == PP.TAKEN_OUT)
+    (stage 6.1a) of any environment, or the one row of an environment taken out (stage
+    6.1c-2)."""
+    return PP.row_of(row[0])[0] == "removals" or (row[0] == PP.ENVIRONMENT_ITEM
+                                                  and row[1] == PP.TAKEN_OUT_STATE)
+
+
+def environment_row(name):
+    """A row of an environment that its sub-steps make: `environment <name>` and the rows
+    of ENVIRONMENT_ITEMS, in any environment (stage 6.3a: `apis hom`)."""
+    item, environment = PP.row_of(name)
+    return environment is not None and (item in ENVIRONMENT_ITEMS
+                                        or item == PP.environment_item(environment))
+
+
+def plan_of(p, environment):
+    """The plan of one environment (Plan.of): its rows by today's names, its outputs and
+    its pending items. The plan itself for a declaration with one environment (or none),
+    for a failed plan and for `environment` None (a row of the project)."""
+    if p is None or environment is None or p.failure is not None \
+            or len(getattr(p, "environments", None) or []) < 2:
+        return p
+    return p.of(environment)
+
+
+def pending_of(name):
+    """(the item by today's name, its environment) of a pending item of the plan
+    (PP.pending_name's inverse): the environment is None when the name says none (dev's,
+    the project's, an address's)."""
+    if isinstance(name, str) and not name.startswith("address: "):
+        for environment in PP.DECLARED_ENVIRONMENTS[1:]:
+            tail = " " + environment
+            if name.endswith(tail):
+                return name[:-len(tail)], environment
+    return name, None
 
 
 def owner_row(plan, row):
     """A row whose action is the owner's alone: this run makes nothing of it. The row
-    addresses that needs attention is not one while a host of it is plainly missing."""
-    if row[0] == "addresses" and row[2] == "fix by hand" and makes_addresses(plan):
+    addresses that needs attention is not one while a host of it is plainly missing (of
+    its own environment)."""
+    item, environment = PP.row_of(row[0])
+    if item == "addresses" and row[2] == "fix by hand" \
+            and makes_addresses(plan_of(plan, environment)):
         return False
     return row[2] in OWNER_ACTIONS
 
@@ -703,7 +746,31 @@ def new_carry():
         # the first command that reached it took it from its first plan (new_removal), and
         # how far it went: a later command of the run goes on from there.
         "removal": None,
+        # Stage 6.3a: the environment that `project`, `apisEnabled`, `apisTries`,
+        # `apisPolled`, `apisAnswered` and `removal` belong to (ENVIRONMENT_FIELDS). The run
+        # reads them only while it works in that environment; entering a later one clears
+        # them (Apply.enter). A carry with no such key is dev's.
+        "environment": PP.DECLARED_ENVIRONMENTS[0],
     }
+
+
+# What the carry holds of one environment (its `environment`), and, with them, the
+# components a removal took out of it (componentsRemoved: their words say what became of
+# each in that environment's GCP project).
+ENVIRONMENT_FIELDS = ("project", "apisEnabled", "apisTries", "apisPolled", "apisAnswered",
+                      "removal")
+ENVIRONMENT_CLEARED = ENVIRONMENT_FIELDS + ("componentsRemoved",)
+
+
+def removal_open(removal):
+    """A removal begun and not ended: a phase not run, a component held or kept, a
+    database proposed and not gone, or the removal of an environment taken out."""
+    if removal is None:
+        return False
+    return (removal["environment"] is not None
+            or any(p not in removal["done"] for p in phases_of(removal))
+            or bool(removal["held"]) or bool(removal["kept"])
+            or (removal["database"] is not None and removal["databaseGone"] is None))
 
 
 PIECES = ("service", "roles", "user", "account", "images")  # in the order of a removal
@@ -762,7 +829,7 @@ def _valid_environment(e):
         return True
     if not isinstance(e, dict) or set(e) != set(new_environment("", None, [], [], "")):
         return False
-    if e["name"] != PP.ENVIRONMENT:
+    if e["name"] != PP.TAKEN_OUT:
         return False
     pid = e["projectId"]
     if pid is not None and not (isinstance(pid, str) and PROJECT_ID_RE.fullmatch(pid)):
@@ -911,12 +978,26 @@ def _is_int(v, low, high):
     return type(v) is int and low <= v <= high
 
 
-def _valid_carry(c):
+PROJECT_ENVIRONMENT_RE = re.compile(r"aleogr-(dev|hom|prd)-")  # the id names its environment
+OTHER_ENVIRONMENT_PROJECT = ("The GCP project %s given for %s is of another environment: "
+                             "nothing was made in it.")
+
+
+def _valid_carry(c, environments=None):
     """The carry as this module wrote it, or None when anything in it is not what this
     module writes (a file edited by hand): then the run goes on as a new one. Exactly the
-    keys of new_carry, each of its type and within its range."""
+    keys of new_carry, each of its type and within its range. A carry written before
+    stage 6.3a has no `environment`: it is dev's. Its `environment` is one of
+    `environments` (the declaration's; by default every environment the tooling
+    declares), and nothing of another environment is in it."""
     base = new_carry()
+    if isinstance(c, dict) and "environment" not in c:
+        c = dict(c, environment=base["environment"])
     if not isinstance(c, dict) or set(c) != set(base):
+        return None
+    environment = c["environment"]
+    if not isinstance(environment, str) \
+            or environment not in (environments or PP.DECLARED_ENVIRONMENTS):
         return None
     flags = ("repositoryCreated", "changed", "cloudChanged", "apisEnabled", "apisPolled",
              "startAsked", "startedInstance", "alreadyStarting", "wroteCode", "closeDone",
@@ -936,6 +1017,9 @@ def _valid_carry(c):
             and isinstance(project["id"], str) and PROJECT_ID_RE.fullmatch(project["id"])
             and project["how"] in ("created", "found")):
         return None
+    named = PROJECT_ENVIRONMENT_RE.match(project["id"]) if project is not None else None
+    if named is not None and named.group(1) != environment:
+        return None  # a GCP project of another environment
     answered = c["apisAnswered"]
     if answered is not None and not (
             isinstance(answered, list) and len(answered) == 2
@@ -978,6 +1062,9 @@ def _valid_carry(c):
         return None
     if not _valid_removal(c["removal"]):
         return None
+    if c["removal"] is not None and c["removal"]["environment"] is not None \
+            and environment != PP.TAKEN_OUT:
+        return None  # an environment taken out is dev's alone
     route = c["route"]
     if not isinstance(route, list) or len(route) > MAX_CARRIED_LINES or not all(
             isinstance(x, dict) and set(x) == {"item", "reason", "how"}
@@ -1128,6 +1215,12 @@ class Apply(object):
         self.written = []  # files written in this folder in this run
         self.github_unchanged_only = True  # every step of step 4 ended unchanged
         self.values = {}
+        # Stage 6.3a: the environment the run works in (enter), the carry's at first, and
+        # the plan of that environment its sub-steps and its removal read (plan_of).
+        self.env = carry["environment"]
+        self.here = None
+        self.cloud_changes = 0  # the changes to Google Cloud this command made
+        self.cloud_seen = 0  # ... when the environment's steps began
         if carry["apisAnswered"]:
             self.sentences.append(APIS_WAITED % tuple(carry["apisAnswered"]))
         # What an earlier command of this run closed or opened: said in the last answer.
@@ -1144,7 +1237,112 @@ class Apply(object):
 
     @property
     def project(self):
-        return self.carry["project"]
+        """The GCP project this run created or found, while the run works in its
+        environment; None in any other."""
+        return self.carry["project"] if self.in_carry() else None
+
+    @property
+    def apis_enabled(self):
+        """Sub-step 6 enabled APIs in this run, in the environment the run works in."""
+        return self.carry["apisEnabled"] if self.in_carry() else False
+
+    @property
+    def removal(self):
+        """The carry's removal, while the run works in its environment; None in any
+        other."""
+        return self.carry["removal"] if self.in_carry() else None
+
+    def in_carry(self):
+        """The run works in the environment the carry's fields belong to."""
+        return self.carry["environment"] == self.env
+
+    # -- the environments (stage 6.3a) -----------------------------------------
+
+    def environments(self):
+        """The declared environments, in order (dev first); [] without `environments`."""
+        d = self.decl()
+        return d.environment_names if d is not None else []
+
+    def env_views(self, p):
+        """[(environment, its plan)] of the plan `p`, in order: one entry, `p` itself, for
+        a declaration with one environment (or none) and for a failed plan."""
+        environments = list(getattr(p, "environments", None) or [])
+        if p is None or p.failure is not None or len(environments) < 2:
+            d = getattr(getattr(p, "reads", None), "decl", None)
+            names = (d.environment_names if d is not None else []) or [PP.TAKEN_OUT]
+            return [(names[0], p)]
+        return [(e, p.of(e)) for e in environments]
+
+    def named(self, name):
+        """The name of an item of the environment the run works in: a row's (and the DNS
+        key's) by PP.pending_name, `registry hom`; dev's as today."""
+        if name in PP.ENVIRONMENT_ROW_ITEMS or name == "dns key":
+            return PP.pending_name(name, self.env)
+        return name
+
+    def may_enter_next(self):
+        """The run may leave the carry's environment for another one in this run: it
+        holds nothing there that a next command must recall. Otherwise the run ends as
+        today, and the next run finds that environment with nothing to do."""
+        return (self.carry["project"] is None and not self.carry["apisEnabled"]
+                and not removal_open(self.carry["removal"]))
+
+    def enter(self, environment):
+        """The run works in `environment` from here. When the carry's fields are of
+        another environment they are cleared and name this one (only once
+        may_enter_next allowed it); what this command learnt of the other environment
+        (its project's id, its CI identity, the sentences of its removal) is dropped."""
+        if self.carry["environment"] != environment:
+            fresh = new_carry()
+            for k in ENVIRONMENT_CLEARED:
+                self.carry[k] = fresh[k]
+            self.carry["environment"] = environment
+            self.register_abort()
+        if self.env != environment:
+            self.env = environment
+            self.here = None
+            self.project_id = None
+            self.account = None
+            self.provider = None
+            self.registry_created = False
+            self.identity_changed = False
+            self.env_updated = False
+            self.dbnames = ()
+            self.removal_said = ()  # said: they stay in this command's answer
+
+    def go_to(self, environment, idle):
+        """Before the steps (or the removal) of `environment`: True when the run works
+        there now, having entered it; False when it may not, and nothing after it is done
+        in this run (the last plan names what is left); None when it is passed over.
+        `idle`: the environment has nothing to do. The carry's environment is always
+        entered; another one only by may_enter_next. One before the carry's (a later
+        command of a run that went on in a later environment) is passed over when it is
+        idle, or when the run may not leave the carry's, so that it never touches the
+        carry and the carry's environment is still worked in."""
+        if environment == self.carry["environment"]:
+            self.enter(environment)
+            return True
+        names = self.environments()
+        current = self.carry["environment"]
+        before = (current in names and environment in names
+                  and names.index(environment) < names.index(current))
+        if idle and before:
+            return None
+        if not self.may_enter_next():
+            return None if before else False
+        self.enter(environment)
+        return True
+
+    def each_environment(self, idle, step):
+        """`step()` in each declared environment, in order, each entered by go_to;
+        `idle(environment)`: it has nothing to do there."""
+        for environment in self.environments():
+            entered = self.go_to(environment, idle(environment))
+            if entered is None:
+                continue
+            if not entered:
+                return
+            step()
 
     @property
     def changed(self):
@@ -1154,6 +1352,7 @@ class Apply(object):
         self.carry["changed"] = True
         if cloud:
             self.carry["cloudChanged"] = True
+            self.cloud_changes += 1
 
     def add_line(self, line):
         """A line `<skill>: <status>`, once. A line `<skill>: failed` that a limit of the
@@ -1173,12 +1372,18 @@ class Apply(object):
         the lines of the skills, the creation's line, and the start's sentence once the
         start was asked for (ctx.on_abort; the shared module prints them in place of its
         own sentence of what was written)."""
-        lines = list(self.made)
-        if self.project and self.project["how"] == "created":
-            lines.append(CREATES_LINE)
+        lines = list(self.made) + self.creates_line()
         if self.carry["startedInstance"] or self.carry["startAsked"]:
             lines.append(START_SENTENCE)
         self.ctx.on_abort(lines)
+
+    def creates_line(self):
+        """[the creation's line] when this run created a GCP project (of the carry's
+        environment), else []."""
+        p = self.carry["project"]
+        if p and p["how"] == "created":
+            return [CREATES_SENTENCE % self.carry["environment"]]
+        return []
 
     def start_unknown_now(self):
         """The start was asked for in this run and its outcome is not known (the start
@@ -1274,16 +1479,20 @@ class Apply(object):
         self.last = p
         if p.failure is None and p.outputs.get("urls") is not None:
             self.urls_plan = p
-        if self.start_unknown_now() and p.failure is None and (
-                (p.outputs.get("database") or {}).get("instanceState")
-                in ("starting", "running")):
+        # The shared instance, as any declared environment's view read it (a start asked
+        # in hom is found by hom's database when dev's is not read).
+        if self.start_unknown_now() and p.failure is None and any(
+                ((v.outputs.get("database") or {}).get("instanceState")
+                 in ("starting", "running")) for _e, v in self.env_views(p)):
             self.start_took()
         return p
 
     def plan_args(self):
+        """The plan's arguments: the GCP project this run created or found (the plan
+        gives it to the environment its id names), and readCloud."""
         a = {}
-        if self.project:
-            a["projectId"] = self.project["id"]
+        if self.carry["project"]:
+            a["projectId"] = self.carry["project"]["id"]
         if self.carry["wroteCode"]:
             a["readCloud"] = "yes"
         return a
@@ -1341,8 +1550,13 @@ class Apply(object):
             self.add_line("%s: %s" % (name, _status(result)))
 
     def creation_wait(self):
-        p = self.project
-        return CREATION_WAIT % (p["id"], p["how"]) if p else None
+        """The `how` of a run that created or found a GCP project (of the carry's
+        environment): wait until the plan shows it."""
+        p = self.carry["project"]
+        if not p:
+            return None
+        return CREATION_WAIT % (p["id"], p["how"],
+                                PP.environment_item(self.carry["environment"]))
 
     def apply_how(self, cause):
         """The `how` of a stop in sub-steps 5 to 11: the cause, then the way on."""
@@ -1416,7 +1630,9 @@ class Apply(object):
             # closed: its lines that they are open are no longer true.
             lines = [l for l in lines if l not in PP.closes_lines(plan.reads)]
         if plan.failure is None:
-            row = _row(plan, "environment dev")
+            # The first environment's: its services are the ones the deploy jobs reach.
+            first = (getattr(plan, "environments", None) or [PP.TAKEN_OUT])[0]
+            row = _row(plan, PP.environment_item(first))
             # Only when the services were read and none answers: before the merge, and
             # before the GCP project exists, they are not read, and nothing is said.
             if row is not None and not removal_row(row) and plan.outputs.get("urls") == {}:
@@ -1433,36 +1649,49 @@ class Apply(object):
             source = self.last
         d = self.decl()
         if source is not None and d is not None:
-            urls = source.outputs.get("urls") or {}
-            # A component with an address has a second line: its own name, once both
-            # of its pieces exist, marked until Google has issued its certificate.
-            # A tenant's address comes after its holder component's lines, with the
-            # tenant's name, and has no /db line.
-            own, of_tenants = {}, {}
-            for a in source.outputs.get("addresses") or []:
-                if a.get("state") in (PP.AS_DECLARED, PP.CERTIFICATE):
-                    mark = "" if a["state"] == PP.AS_DECLARED else WAITING_FOR_CERTIFICATE
-                    if a.get("tenant"):
-                        of_tenants.setdefault(a.get("component"), []).append(
-                            (a["tenant"], a.get("url"), mark))
-                    else:
-                        own[a.get("component")] = (a.get("url"), mark)
-            for n in d.names:
-                if urls.get(n):
-                    lines.append("%s: %s" % (n, urls[n]))
-                if n in own:
-                    lines.append("%s: %s%s" % (n, own[n][0], own[n][1]))
-                for tenant, url, mark in of_tenants.get(n, []):
-                    lines.append("%s (%s): %s%s" % (n, tenant, url, mark))
-            for n in d.database_names:
-                if urls.get(n):
-                    lines.append("%s: %s/db" % (n, urls[n]))
-                if n in own:
-                    lines.append("%s: %s/db%s" % (n, own[n][0], own[n][1]))
+            # The first environment's lines as today; then, under `In <environment>:`,
+            # each later one's (stage 6.3a).
+            for i, (environment, view) in enumerate(self.env_views(source)):
+                own = self.url_lines(d, view.outputs)
+                if i and own:
+                    lines.append("In %s:" % environment)
+                lines += own
         if self.last is not None and self.last.failure is None:
             waiting = _names_of(state(self.last, "services"), "waiting for the first deploy: ")
             if waiting:
                 lines.append(PLACEHOLDER_LINE % ", ".join(waiting))
+        return lines
+
+    @staticmethod
+    def url_lines(d, outputs):
+        """The addresses of one environment's services, from its plan's outputs."""
+        lines = []
+        urls = outputs.get("urls") or {}
+        # A component with an address has a second line: its own name, once both
+        # of its pieces exist, marked until Google has issued its certificate.
+        # A tenant's address comes after its holder component's lines, with the
+        # tenant's name, and has no /db line.
+        own, of_tenants = {}, {}
+        for a in outputs.get("addresses") or []:
+            if a.get("state") in (PP.AS_DECLARED, PP.CERTIFICATE):
+                mark = "" if a["state"] == PP.AS_DECLARED else WAITING_FOR_CERTIFICATE
+                if a.get("tenant"):
+                    of_tenants.setdefault(a.get("component"), []).append(
+                        (a["tenant"], a.get("url"), mark))
+                else:
+                    own[a.get("component")] = (a.get("url"), mark)
+        for n in d.names:
+            if urls.get(n):
+                lines.append("%s: %s" % (n, urls[n]))
+            if n in own:
+                lines.append("%s: %s%s" % (n, own[n][0], own[n][1]))
+            for tenant, url, mark in of_tenants.get(n, []):
+                lines.append("%s (%s): %s%s" % (n, tenant, url, mark))
+        for n in d.database_names:
+            if urls.get(n):
+                lines.append("%s: %s/db" % (n, urls[n]))
+            if n in own:
+                lines.append("%s: %s/db%s" % (n, own[n][0], own[n][1]))
         return lines
 
     def final_pending(self, items):
@@ -1489,9 +1718,7 @@ class Apply(object):
             if not any(str(x.get("item")).startswith("confirm remove") for x in pending):
                 plan = self.first if self.waiting_removal else self.last
                 pending.append(self.remove_item(plan))
-        lines = list(self.made)
-        if self.project and self.project["how"] == "created":
-            lines.append(CREATES_LINE)
+        lines = list(self.made) + self.creates_line()
         if self.carry["startedInstance"]:
             lines.append(START_SENTENCE)
         if lines_first:
@@ -1540,7 +1767,7 @@ class Apply(object):
     def commands_limit(self, what):
         """The eighth command reached a limit before `what`: end as a wait that passed
         its limit ends, with what was made and what is left."""
-        how = self.creation_wait() if self.project else COMMANDS_LIMIT_HOW
+        how = self.creation_wait() if self.carry["project"] else COMMANDS_LIMIT_HOW
         self.end("pending", [item("run", how)], sentences=[COMMANDS_LIMIT % what])
 
     # ======================================================================
@@ -1593,13 +1820,15 @@ class Apply(object):
             return
         if state(p, "components") == PP.NEEDS_GO:
             self.end("pending", p.pending)
-        database = _row(p, "database")
-        others = [row for row in p.items if row[0] != "database"]
-        if database is not None and database[1] == PP.SHARED_PLATFORM \
-                and all(row[2] == NONE for row in others):
+        # The row database of every environment, and every other row.
+        databases = [row for row in p.items if PP.row_of(row[0])[0] == "database"]
+        others = [row for row in p.items if row not in databases]
+        quiet = all(row[2] == NONE for row in others) and all(
+            row[2] == NONE for row in databases
+            if row[1] not in (PP.SHARED_PLATFORM, PP.GRANTS_NOT_READ))
+        if any(row[1] == PP.SHARED_PLATFORM for row in databases) and quiet:
             self.end("pending", p.pending)
-        if database is not None and database[1] == PP.GRANTS_NOT_READ \
-                and all(row[2] == NONE for row in others):
+        if any(row[1] == PP.GRANTS_NOT_READ for row in databases) and quiet:
             # Stage 6.2b: the grants not read, and nothing else to do: nothing is changed,
             # and the plan's lines say why (the row's line, with its item).
             self.end("pending", p.pending)
@@ -1611,8 +1840,7 @@ class Apply(object):
             self.end("unchanged", p.pending)
         acting = [row for row in p.items if row[2] != NONE]
         owners_only = all(owner_row(p, row) for row in acting)
-        holds = (action(p, "services") == "prepare the login"
-                 and state(p, "ci") != "missing")
+        holds = self.login_holds(p)
         with_generate = all(owner_row(p, row) or row[2] == "generate" for row in acting)
         if owners_only or (holds and with_generate and any(
                 row[2] == "generate" for row in acting)):
@@ -1711,7 +1939,7 @@ class Apply(object):
         environment = p.outputs.get("environment")
         environment = environment if isinstance(environment, dict) else {}
         name, project_id = environment.get("name"), environment.get("projectId")
-        if name != PP.ENVIRONMENT or not isinstance(project_id, str) \
+        if name != PP.TAKEN_OUT or not isinstance(project_id, str) \
                 or not PROJECT_ID_RE.fullmatch(project_id) \
                 or common.environment_of(project_id, d.name) != name:
             stop([])
@@ -1755,13 +1983,25 @@ class Apply(object):
         there, as the close at once of stage 5c."""
         # What an earlier command of this run closed: said in this one's answer too.
         self.say_undeclared_closed()
+        # Stage 6.3a: in each declared environment, by its own plan, before the done mark.
+        closing = [v for _e, v in self.env_views(p) if self.undeclared_names(v)]
+        if not closing or not self.confirmed() or self.carry["undeclaredDone"]:
+            return
+        for v in closing:
+            self.close_undeclared_in(v, self.undeclared_names(v))
+        self.carry["undeclaredDone"] = True
+        self.say_undeclared_closed()
+
+    def undeclared_names(self, p):
+        """The plan's `closesUndeclared`, sorted: never a component either declaration
+        still has (the plan's rule, kept here)."""
         names = sorted(n for n in (p.outputs.get("closesUndeclared") or [])
                        if isinstance(n, str) and COMPONENT_RE.fullmatch(n))
+        return [n for n in names if n not in self.decl().names]
+
+    def close_undeclared_in(self, p, names):
+        """The close of `names` in the GCP project the plan `p` read them in."""
         d = self.decl()
-        # Never a component either declaration still has: the plan's rule, kept here.
-        names = [n for n in names if n not in d.names]
-        if not names or not self.confirmed() or self.carry["undeclaredDone"]:
-            return
         environment = p.outputs.get("environment")
         environment = environment if isinstance(environment, dict) else {}
         name, project_id = environment.get("name"), environment.get("projectId")
@@ -1776,8 +2016,6 @@ class Apply(object):
         for n in closed:
             if n in names and n not in self.carry["undeclaredClosed"]:
                 self.carry["undeclaredClosed"].append(n)
-        self.carry["undeclaredDone"] = True
-        self.say_undeclared_closed()
 
     def say_undeclared_closed(self):
         name = self.decl().name
@@ -1798,7 +2036,20 @@ class Apply(object):
         stay open until the confirmation comes. Only when the plan read the services
         (the GCP project of its environment exists), with the declaration's components
         and its `public`. It returns the sentences of what the pass closed; a pass that
-        does not end well ends the run."""
+        does not end well ends the run. Stage 6.3a: in every declared environment, each
+        by its own plan."""
+        closed = []
+        for _e, v in self.env_views(p):
+            for n in self.pass_in(v):
+                if n not in closed:
+                    closed.append(n)
+        if not closed:
+            return []
+        return [PASS_CLOSED % _join("the service of %s" % n for n in closed)]
+
+    def pass_in(self, p):
+        """The security pass in the GCP project the plan `p` read; the components it
+        closed."""
         environment = p.outputs.get("environment")
         environment = environment if isinstance(environment, dict) else {}
         name, project_id = environment.get("name"), environment.get("projectId")
@@ -1808,10 +2059,7 @@ class Apply(object):
         stop = (lambda said: self.end(
             "failed", [item("close", CONFIRM_HOW)],
             sentences=list(said) + [PASS_NOT_DONE % name]))
-        closed = self.security_pass(self.decl(), name, project_id, "the security pass", stop)
-        if not closed:
-            return []
-        return [PASS_CLOSED % _join("the service of %s" % n for n in closed)]
+        return self.security_pass(self.decl(), name, project_id, "the security pass", stop)
 
     def close_stop(self, names, said):
         """The close at once did not end well: the run stops here and proposes nothing."""
@@ -1840,7 +2088,8 @@ class Apply(object):
         return a
 
     def environment_acting(self, plan):
-        return [row for row in plan.items if row[0] in ENVIRONMENT_ITEMS
+        """The rows of every environment that this run makes (stage 6.3a: `apis hom`)."""
+        return [row for row in plan.items if environment_row(row[0])
                 and row[2] != NONE and not owner_row(plan, row) and not removal_row(row)]
 
     def exposes(self, plan):
@@ -1934,10 +2183,21 @@ class Apply(object):
         return " ".join([CONFIRM_ALONE] + parts + ["confirm=yes"])
 
     def creation_notice(self, plan):
-        if action(plan, "environment dev") == "create":
-            name = self.decl().name
-            return [CREATION_NOTICE % (name, name)]
-        return []
+        """The notice before the first creation: it names each environment whose GCP
+        project is missing, and that each takes its own run (stage 6.3a)."""
+        missing = [e for e, v in self.env_views(plan)
+                   if action(v, PP.environment_item(e)) == "create"]
+        if not missing:
+            return []
+        name = self.decl().name
+        return [CREATION_NOTICE % (missing[0], name, name)] + [CREATION_LATER % e
+                                                               for e in missing[1:]]
+
+    def starts(self, plan):
+        """The plan of some environment starts the shared instance (its
+        outputs.database.start)."""
+        return any((v.outputs.get("database") or {}).get("start")
+                   for _e, v in self.env_views(plan))
 
     def step_3(self):
         p = self.plan
@@ -1972,7 +2232,7 @@ class Apply(object):
             said = [] if (cv or self.confirm) else self.unconfirmed_sentences(p)
             self.end("pending", public_items, sentences=not_opened + said)
         reaches = self.declaration_action(p) == NONE
-        start = bool((p.outputs.get("database") or {}).get("start")) and reaches
+        start = bool(self.starts(p)) and reaches
         cr = self.remove_arg
         if (cv or cp is not None or cr is not None) and start and not self.confirm:
             self.end("pending", [item("confirm", self.start_how())],
@@ -1997,7 +2257,7 @@ class Apply(object):
         if acting and decl_action == NONE:
             out.append(MAKES_IN_CLOUD % self.what_in_cloud(p))
             if p.outputs.get("generate"):
-                if action(p, "services") == "prepare the login" and state(p, "ci") != "missing":
+                if self.login_holds(p):
                     out.append(FILES_WITH_SERVICES % ", ".join(self.files_to_generate(p)))
                 else:
                     out.append(FILES_AFTER_CLOUD)
@@ -2039,15 +2299,36 @@ class Apply(object):
         return out
 
     def what_in_cloud(self, p):
+        """What a confirmed run makes in Google Cloud: the first environment's as today;
+        then, after `; in <environment>: `, a later one's, only when the run reaches it
+        (no GCP project to create and no APIs to enable before it: may_enter_next)."""
+        text = ""
+        started = False
+        for i, (environment, v) in enumerate(self.env_views(p)):
+            parts = self.cloud_parts(v, environment, self.opens(p) if not i else [],
+                                     not started)
+            started = started or bool((v.outputs.get("database") or {}).get("start"))
+            if not i:
+                text = ", ".join(parts)
+            elif parts:
+                text += "%sin %s: %s" % ("; " if text else "", environment, ", ".join(parts))
+            if action(v, PP.environment_item(environment)) == "create" \
+                    or action(v, "apis") == "enable":
+                break
+        return text
+
+    def cloud_parts(self, p, environment, opening, start):
+        """What a confirmed run makes in one environment, by its plan `p`: `opening`, the
+        components it opens (said once); `start`: the start of the instance may be said."""
         name = self.decl().name
         dbnames = ", ".join((p.outputs.get("database") or {}).get("components") or [])
         parts = []
         a = (lambda n: action(p, n))
-        if a("environment dev") == "create":
-            parts.append("the GCP project of dev, whose id is permanent, its APIs, the image "
+        if a(PP.environment_item(environment)) == "create":
+            parts.append("the GCP project of %s, whose id is permanent, its APIs, the image "
                          "repository %s with its cleanup policy, and the CI identity %s-ci with "
-                         "push access to it" % (name, name))
-        if a("environment dev") == "repair":
+                         "push access to it" % (environment, name, name))
+        if a(PP.environment_item(environment)) == "repair":
             parts.append("the billing link of the GCP project")
         if a("apis") == "enable":
             parts.append("the APIs to enable")
@@ -2064,15 +2345,15 @@ class Apply(object):
                          "placeholder image")
         if a("services") == "update":
             parts.append("the repair of the services")
-        if self.opens(p):
+        if opening:
             parts.append("the opening of %s to the public, with no login"
-                         % _join(self.opens(p)))
+                         % _join(opening))
         if makes_addresses(p) or (
                 state(p, "addresses") == PP.ADDRESSES_FOLLOW
                 and a("services") in ("create", "update")):
             parts.append("the addresses of the components (a domain mapping and a DNS record "
                          "for each), whose names become public")
-        if (p.outputs.get("database") or {}).get("start"):
+        if start and (p.outputs.get("database") or {}).get("start"):
             parts.append("the start of the shared database instance, which then runs, charged "
                          "by the hour, until the night stop")
         if a("database") == "create":
@@ -2087,7 +2368,7 @@ class Apply(object):
             parts.append("the database settings of the services of %s" % dbnames)
         if a("ci secrets") == "set":
             parts.append("the repository's CI secrets")
-        return ", ".join(parts)
+        return parts
 
     # ======================================================================
     # Step 4: act
@@ -2113,10 +2394,20 @@ class Apply(object):
             self.repository_steps(p)
         if self.decl().environments and decl_action == NONE \
                 and not self.carry["repositoryCreated"]:
-            self.environment_steps()
+            # Stage 6.3a: the environments in order, each entered by go_to (a later one
+            # only by may_enter_next).
+            self.each_environment(self.environment_idle, self.environment_steps)
+
+    def environment_idle(self, environment):
+        """Nothing for the sub-steps of `environment` to make, by the run's plan."""
+        p = plan_of(self.plan, environment)
+        return not self.environment_acting(p) and not makes_addresses(p)
 
     def login_holds(self, p):
-        return action(p, "services") == "prepare the login" and state(p, "ci") != "missing"
+        """The services of some environment wait for the login, and the CI file is
+        there."""
+        return any(row[2] == "prepare the login" for row in p.items
+                   if PP.row_of(row[0])[0] == "services") and state(p, "ci") != "missing"
 
     # -- the declaration's update --------------------------------------------
 
@@ -2325,7 +2616,7 @@ class Apply(object):
         if not d.environments:
             return False
         listed = self.first.outputs.get("repositoryEnvironments")
-        return listed is None or "dev" not in listed
+        return listed is None or any(e not in listed for e in d.environment_names)
 
     def adds_database(self):
         d = self.decl()
@@ -2345,11 +2636,13 @@ class Apply(object):
         listed = self.first.outputs.get("repositoryAddresses")
         if listed is None or any(listed.get(n) != v for n, v in declared.items()):
             return True
-        named = PP.tenants(self.decl(), PP.ENVIRONMENT)
-        if not named:
-            return False
-        copy = self.first.outputs.get("repositoryTenants")
-        return not isinstance(copy, list) or any(t not in copy for t in named)
+        # The tenants of each environment, against its own in the copy (stage 6.3a).
+        for environment, v in self.env_views(self.first):
+            named = PP.tenants(self.decl(), environment)
+            copy = v.outputs.get("repositoryTenants")
+            if named and (not isinstance(copy, list) or any(t not in copy for t in named)):
+                return True
+        return False
 
     def propose_and_generate(self, plan, after_cloud):
         """Sub-steps 1 to 3 of the `propose` / `generate` step: the components' starting
@@ -2372,7 +2665,7 @@ class Apply(object):
                  "defaultBranch": plan.outputs.get("defaultBranch")}
             deploy = plan.outputs.get("ciDeployComponents") or []
             if deploy:
-                a.update({"deploy": "dev", "deployComponents": ",".join(deploy),
+                a.update({"deploy": PP.TAKEN_OUT, "deployComponents": ",".join(deploy),
                           "project": d.name, "region": d.region})
             a["mode"] = "apply"
             r = self.call(GH, "github_ci-setup", a)
@@ -2521,27 +2814,42 @@ class Apply(object):
         outputs = self.first.outputs
         copy = outputs.get("repositoryPublic")
         added = [n for n in declared if not isinstance(copy, list) or n not in copy]
-        addresses = dict((x.get("component"), x.get("addresses") or [])
-                         for x in outputs.get("public") or [] if isinstance(x, dict))
+        # Stage 6.3a: the addresses of every declared environment, each environment's
+        # from its own plan, in order.
+        views = self.env_views(self.first)
+        of = []  # [(environment, its plan's outputs, {component: its addresses})]
+        for environment, v in views:
+            of.append((environment, v.outputs, dict(
+                (x.get("component"), x.get("addresses") or [])
+                for x in v.outputs.get("public") or [] if isinstance(x, dict))))
+
+        def every(n):
+            out = []
+            for _e, _o, addresses in of:
+                out += [h for h in addresses.get(n) or [] if h not in out]
+            return out
         out = []
         for n in added:
-            full = PUBLIC_WARNING % (n, n, _join(addresses.get(n) or [PP.OWN_ADDRESS]))
+            full = PUBLIC_WARNING % (n, n, _join(every(n) or [PP.OWN_ADDRESS]))
             if n in d.database_names:
                 full += " " + PUBLIC_DATABASE_WARNING
             out.append((full, PUBLIC_WARNING_SHORT % n))
         holder = PP.project_address_component(d)
         copy_addresses = outputs.get("repositoryAddresses")
-        listed = outputs.get("repositoryTenants")
         for n in declared:
             if n in added:
                 continue
-            hosts = [h for h in addresses.get(n) or [] if h != PP.OWN_ADDRESS]
-            kind = d.addresses.get(n)
-            if kind and isinstance(copy_addresses, dict) and copy_addresses.get(n) == kind:
-                # The address is the repository's already: only the tenants added.
-                new = [t for t in PP.tenants(d, PP.ENVIRONMENT)
-                       if not isinstance(listed, list) or t not in listed]
-                hosts = [h for h in hosts if n == holder and h.split(".")[0] in new]
+            hosts = []
+            for environment, o, addresses in of:
+                own = [h for h in addresses.get(n) or [] if h != PP.OWN_ADDRESS]
+                kind = d.addresses.get(n)
+                if kind and isinstance(copy_addresses, dict) and copy_addresses.get(n) == kind:
+                    # The address is the repository's already: only the tenants added.
+                    listed = o.get("repositoryTenants")
+                    new = [t for t in PP.tenants(d, environment)
+                           if not isinstance(listed, list) or t not in listed]
+                    own = [h for h in own if n == holder and h.split(".")[0] in new]
+                hosts += [h for h in own if h not in hosts]
             if hosts:
                 out.append((TENANT_PUBLIC_WARNING % (n, _join(hosts)), TENANT_PUBLIC_SHORT))
         return out
@@ -2575,7 +2883,7 @@ class Apply(object):
                 if row[2] == NONE or owner_row(plan, row):
                     continue
                 if row[0] in ("settings", "visibility", "protection") or (
-                        row[0] in ENVIRONMENT_ITEMS and not after_cloud):
+                        environment_row(row[0]) and not after_cloud):
                     later.append(row[0])
             if later:
                 text = ", ".join(later)
@@ -2616,10 +2924,12 @@ class Apply(object):
                  sentences=_answer(r)[:2] or [cause], table=plan)
 
     def owner_item(self, plan, x):
-        """The plan's items for `fix by hand` and `prepare the login`."""
-        return x.get("item") in ("registry", "ci identity", "login", "go", "dns key") or (
-            str(x.get("item")).startswith("address: ")) or (
-            x.get("item") == "database" and state(plan, "database") in (
+        """The plan's items for `fix by hand` and `prepare the login`, of any environment
+        (`registry hom`)."""
+        name, environment = pending_of(x.get("item"))
+        return name in ("registry", "ci identity", "login", "go", "dns key") or (
+            str(name).startswith("address: ")) or (
+            name == "database" and state(plan_of(plan, environment), "database") in (
                 PP.TOO_LONG, PP.SHARED_PLATFORM, PP.ATTENTION, PP.GRANTS_NOT_READ))
 
     # -- the repository's sub-steps 1 to 4 -------------------------------------
@@ -2727,7 +3037,16 @@ class Apply(object):
     # -- the environment's sub-steps 5 to 13 -----------------------------------
 
     def environment_steps(self):
-        p = self.plan
+        """Sub-steps 5 to 13 of the environment the run works in (self.env), by its plan
+        (plan_of). After an earlier environment changed Google Cloud in this command (the
+        shared instance it started, say), the plan is made again first."""
+        if self.ran_environment and self.cloud_changes > self.cloud_seen:
+            p = self.make_plan(self.plan_args(), "the plan of %s" % self.env)
+            if p.failure is not None:
+                raise _Final("updated", [item("verify", VERIFY_HOW)])
+            self.plan = p
+        self.cloud_seen = self.cloud_changes
+        p = self.here = plan_of(self.plan, self.env)
         self.db_plan = p
         ran5 = self.substep_5()
         ran6, updated6 = self.substep_6(ran5)
@@ -2752,8 +3071,10 @@ class Apply(object):
         own = items is not None  # sub-steps 12 and 13: their one item, and only it
         if items is None:
             cause = first_sentence(r)
-            items = [item(what, self.apply_how(as_how(cause)))] + _pending(r)
+            items = [item(self.named(what), self.apply_how(as_how(cause)))] + _pending(r)
             sentences = [cause] if sentences is None else sentences
+        else:
+            items = [dict(x, item=self.named(x["item"])) for x in items]
         if self.changed and step5:
             raise _ToStep5(items, sentences or [], own_items=own)
         st = _status(r) if _status(r) in ("failed", "pending") else "failed"
@@ -2762,18 +3083,27 @@ class Apply(object):
         self.end(st, items, sentences=sentences or [])
 
     def substep_5(self):
-        p = self.plan
-        a = action(p, "environment dev")
+        p = self.here
+        row = PP.environment_item(self.env)
+        a = action(p, row)
         if a not in ("create", "repair"):
             return False
         d = self.decl()
-        args = {"project": d.name, "environment": "dev"}
+        args = {"project": d.name, "environment": self.env}
         if (d.cloud or {}).get("root") == "tst":
             args["root"] = "tst"
         args["mode"] = "apply"
-        r = self.call(CLOUD, "gcp_environment-create", args, what="the GCP project of dev")
+        r = self.call(CLOUD, "gcp_environment-create", args,
+                      what="the GCP project of %s" % self.env)
         st = _status(r)
         pid = _out(r).get("projectId")
+        named = PROJECT_ENVIRONMENT_RE.match(pid) if isinstance(pid, str) else None
+        if named is not None and named.group(1) != self.env:
+            # A GCP project of another environment is never taken as this one's.
+            self.stop_line("gcp_environment-create", r)
+            sentence = OTHER_ENVIRONMENT_PROJECT % (pid, self.env)
+            self.end("updated" if self.changed else "failed",
+                     [item(row, as_how(sentence))], sentences=[sentence])
         if a == "create" and isinstance(pid, str) and pid and st != "failed":
             self.carry["project"] = {"id": pid,
                                      "how": "created" if st in ("created", "pending")
@@ -2786,16 +3116,18 @@ class Apply(object):
             self.project_id = pid
             self.env_updated = st == "updated" and a == "repair"
             return True
-        self.cloud_stop("environment dev", "gcp_environment-create", r)
+        self.cloud_stop(row, "gcp_environment-create", r)
 
     project_id = None
 
     def current_project_id(self):
+        """The GCP project of the environment the run works in: the one this run created
+        or found there, or the plan's of that environment."""
         if self.project:
             return self.project["id"]
         if self.project_id:
             return self.project_id
-        env = self.plan.outputs.get("environment") or {}
+        env = (self.here or self.plan).outputs.get("environment") or {}
         return env.get("projectId")
 
     def services_list(self):
@@ -2806,7 +3138,7 @@ class Apply(object):
         return services
 
     def substep_6(self, ran5):
-        if not (action(self.plan, "apis") == "enable" or ran5):
+        if not (action(self.here, "apis") == "enable" or ran5):
             return False, False
         r = self.call(CLOUD, "gcp_services-enable",
                       {"projectId": self.current_project_id(),
@@ -2825,8 +3157,12 @@ class Apply(object):
     # -- the wait for just-enabled APIs ----------------------------------------
 
     def refused_plan(self, plan):
+        """The plan failed on a read that the APIs just enabled (in the carry's
+        environment) may still refuse."""
+        e = self.carry["environment"]
         return (self.carry["apisEnabled"] and plan.failure is not None
-                and plan.failure.item in ("registry", "ci identity", "services"))
+                and plan.failure.item in [PP.pending_name(n, e)
+                                          for n in ("registry", "ci identity", "services")])
 
     def poll_plan(self, plan, args):
         """The plan polled by the wait for just-enabled APIs (sub-step 7, step 5, or the
@@ -2856,13 +3192,15 @@ class Apply(object):
                            lambda: self.apis_limit(APIS_WAIT_NOT_RUN))
 
     def apis_limit(self, sentence):
-        how = (APIS_HOW_CREATED % self.creation_wait()) if self.project else APIS_HOW
-        self.end("updated", [item("apis", how)], sentences=[sentence])
+        """The wait for the APIs (of the carry's environment) passed its limit."""
+        how = (APIS_HOW_CREATED % self.creation_wait()) if self.carry["project"] else APIS_HOW
+        self.end("updated", [item(PP.pending_name("apis", self.carry["environment"]), how)],
+                 sentences=[sentence])
 
     def poll_call(self, command, skill, args, what):
         """A Google Cloud skill of sub-steps 8 to 11: the first one after an enable is
         polled while it ends failed having changed nothing."""
-        polled = self.carry["apisEnabled"] and not self.carry["apisPolled"]
+        polled = self.apis_enabled and not self.carry["apisPolled"]
         self.carry["apisPolled"] = True
         r = self.call(command, skill, args, what=what)
         if not polled:
@@ -2883,29 +3221,32 @@ class Apply(object):
         args = self.plan_args()
         self.carry["apisPolled"] = True
         p = self.make_plan(args, "the plan")
-        if self.carry["apisEnabled"]:
+        if self.apis_enabled:
             p = self.poll_plan(p, args)
         if p.failure is not None:
             raise _Final("updated", [item("verify", VERIFY_HOW)])
-        acting = [row for row in p.items if row[2] != NONE]
-        if all(owner_row(p, row) for row in acting):
+        here = plan_of(p, self.env)  # the rows of this environment, by today's names
+        acting = [row for row in here.items if row[2] != NONE]
+        if all(owner_row(here, row) for row in acting):
             raise _Final("updated", p.pending)
-        left = [row[0] for row in acting if row[0] in ("environment dev", "apis")]
+        left = [row[0] for row in acting
+                if row[0] in (PP.environment_item(self.env), "apis")]
         if left:
-            raise _Final("updated", [item(n, CONFIRM_HOW) for n in left])
+            raise _Final("updated", [item(self.named(n), CONFIRM_HOW) for n in left])
         self.plan = p
-        self.db_plan = p
+        self.here = here
+        self.db_plan = here
 
     def created_or_found(self):
         return self.project is not None
 
     def substep_8(self):
-        if not (action(self.plan, "registry") == "create" or self.created_or_found()):
+        if not (action(self.here, "registry") == "create" or self.created_or_found()):
             return
         d = self.decl()
         r = self.poll_call(REGISTRY, "gcp-artifact-registry_repository-create",
                            {"projectId": self.current_project_id(), "project": d.name,
-                            "environment": "dev", "region": d.region, "mode": "apply"},
+                            "environment": self.env, "region": d.region, "mode": "apply"},
                            "the image repository")
         if _status(r) in ("created", "unchanged") and not _pending(r):
             self.note("gcp-artifact-registry_repository-create", r)
@@ -2918,7 +3259,7 @@ class Apply(object):
         self.cloud_stop("registry", "gcp-artifact-registry_repository-create", r)
 
     def substep_9(self):
-        if not (action(self.plan, "registry") in ("create", "configure")
+        if not (action(self.here, "registry") in ("create", "configure")
                 or self.created_or_found()):
             return
         d = self.decl()
@@ -2937,7 +3278,7 @@ class Apply(object):
         self.cloud_stop("registry", "gcp-artifact-registry_cleanup-configure", r)
 
     def substep_10(self):
-        if not (action(self.plan, "ci identity") in ("create", "update")
+        if not (action(self.here, "ci identity") in ("create", "update")
                 or self.created_or_found()):
             return False
         d = self.decl()
@@ -2972,8 +3313,8 @@ class Apply(object):
                                                    self.current_project_id())
 
     def substep_11(self, ran10):
-        registry = state(self.plan, "registry")
-        if not (action(self.plan, "ci identity") == "grant" or (
+        registry = state(self.here, "registry")
+        if not (action(self.here, "ci identity") == "grant" or (
                 ran10 and registry not in ("in another region", "not a Docker repository"))):
             return
         d = self.decl()
@@ -2993,7 +3334,7 @@ class Apply(object):
     def deploy_args(self, env=None):
         d = self.decl()
         v = self.source.reads.values
-        a = {"projectId": self.current_project_id(), "project": d.name, "environment": "dev",
+        a = {"projectId": self.current_project_id(), "project": d.name, "environment": self.env,
              "region": d.region, "components": ",".join(d.names),
              "maxInstances": PP._scalar_text(v["maxInstances"]),
              "cpu": PP._scalar_text(v["cpu"]), "memory": PP._scalar_text(v["memory"]),
@@ -3071,7 +3412,7 @@ class Apply(object):
                         sentences=open_lines)
 
     def substep_12(self):
-        p = self.plan
+        p = self.here
         if not (action(p, "services") in ("create", "update") and not self.created_or_found()
                 and action(p, "ci identity") != "fix by hand"):
             return None
@@ -3086,15 +3427,15 @@ class Apply(object):
     def substep_12b(self, ran12):
         """The plan again, after the services were made: the rows that waited for them
         (the addresses, the database) are read only now."""
-        database = state(self.plan, "database") == PP.FOLLOWS_SERVICES
-        addresses = state(self.plan, "addresses") == PP.ADDRESSES_FOLLOW
+        database = state(self.here, "database") == PP.FOLLOWS_SERVICES
+        addresses = state(self.here, "addresses") == PP.ADDRESSES_FOLLOW
         if ran12 not in ("created", "updated") or not (database or addresses):
             return
         p = self.make_plan(self.plan_args(), "the plan of the database" if database
                            else "the plan of the addresses")
         if p.failure is not None:
             raise _Final("updated", [item("verify", VERIFY_HOW)])
-        self.db_plan = p
+        self.db_plan = plan_of(p, self.env)
 
     # -- sub-step 12c: the addresses -------------------------------------------
 
@@ -3128,7 +3469,7 @@ class Apply(object):
         planned = dict((a.get("host"), a) for a in p.outputs.get("addresses") or []
                        if isinstance(a, dict))
         # Only the hosts whose own state allows a write: nothing of them needs attention.
-        hosts = [x for x in PP.declared_hosts(d, PP.ENVIRONMENT, v["domain"])
+        hosts = [x for x in PP.declared_hosts(d, self.env, v["domain"])
                  if writable(planned.get(x[1]))]
         if not hosts:
             return
@@ -3274,6 +3615,7 @@ class Apply(object):
     def address_stop(self, sentences, items, failed=False):
         """A stop of sub-step 12c: the sentences of what was not made and its items, and
         only those; step 5 runs when something was changed in this run."""
+        items = [dict(x, item=self.named(x["item"])) for x in items]
         if self.changed:
             raise _ToStep5(items, sentences, own_items=True)
         self.end("failed" if failed else "pending", items, sentences=sentences)
@@ -3462,7 +3804,7 @@ class Apply(object):
         accounts = ",".join(d.account(n, self.current_project_id()) for n in self.dbnames)
         args = {"sharedProjectId": self.shared_project_id,
                 "instance": self.source.reads.values["instance"], "project": d.name,
-                "environment": "dev", "accounts": accounts}
+                "environment": self.env, "accounts": accounts}
         while True:
             tries = self.carry["instanceTries"] + 1
             r = self.call(DB, "gcp-cloud-sql_database-describe", args, read_only=True,
@@ -3479,7 +3821,8 @@ class Apply(object):
                                lambda: self.instance_limit(INSTANCE_WAIT_NOT_RUN))
 
     def instance_limit(self, sentence):
-        self.end("pending", [item("database", INSTANCE_WAIT_HOW)], sentences=[sentence])
+        self.end("pending", [item(self.named("database"), INSTANCE_WAIT_HOW)],
+                 sentences=[sentence])
 
     def database_u(self):
         """Stage 6.2b: the platform's database administrator, before anything is made in
@@ -3510,7 +3853,7 @@ class Apply(object):
         r = self.call(DB, "gcp-cloud-sql_database-create",
                       {"sharedProjectId": self.shared_project_id,
                        "instance": self.source.reads.values["instance"], "project": d.name,
-                       "environment": "dev", "mode": "apply"}, what="the database")
+                       "environment": self.env, "mode": "apply"}, what="the database")
         # Stage 6.2b: `updated` is a database found open and closed by this run.
         if _status(r) in ("created", "updated", "unchanged") and not _pending(r):
             self.note("gcp-cloud-sql_database-create", r)
@@ -3526,7 +3869,7 @@ class Apply(object):
                           {"sharedProjectId": self.shared_project_id,
                            "instance": self.source.reads.values["instance"],
                            "account": d.account(n, self.current_project_id()),
-                           "project": d.name, "environment": "dev",
+                           "project": d.name, "environment": self.env,
                            "mode": "apply"}, what="the database user of %s" % n)
             if _status(r) in ("updated", "unchanged") and not _pending(r):
                 self.note("gcp-cloud-sql_access-grant", r)
@@ -3539,7 +3882,7 @@ class Apply(object):
         d = self.decl()
         env = PP.database_settings(d.name, d.database_names, self.shared_project_id, d.region,
                                    self.source.reads.values["instance"],
-                                   self.current_project_id())
+                                   self.current_project_id(), self.env)
         r = self.deploy_setup(self.deploy_args(env=env), "the database settings")
         if self.deploy_ok(r):
             self.note("gcp_deploy-setup", r)
@@ -3569,6 +3912,7 @@ class Apply(object):
             if sentence != START_NEEDS_CONFIRM:
                 said.append(NOT_ALL_MADE % names)
         items = [one or item("database", DATABASE_HOW % names)]
+        items = [dict(x, item=self.named(x["item"])) for x in items]
         if status is None:
             status = _status(r) if r is not None and _status(r) in ("failed", "pending") \
                 else "failed"
@@ -3579,7 +3923,10 @@ class Apply(object):
     # -- sub-step 13 -----------------------------------------------------------
 
     def substep_13(self):
-        p = self.plan
+        """The repository's four CI secrets of the environment the run works in, by its
+        names (ci_secret_names): dev's GCP_*, hom's GCP_HOM_*. The identity's output
+        names its values by dev's words in every environment."""
+        p = self.here
         st = state(p, "ci secrets")
         if not (action(p, "ci secrets") == "set" or st in (
                 PP.FOLLOWS_ENVIRONMENT, PP.FOLLOWS_APIS, "follows the ci identity")):
@@ -3592,9 +3939,10 @@ class Apply(object):
             return
         d = self.decl()
         pid = self.current_project_id()
-        variables = ("GCP_PROJECT_ID=%s,GCP_WIF_PROVIDER=%s,GCP_CI_ACCOUNT=%s,GCP_IMAGE_PATH="
-                     "%s-docker.pkg.dev/%s/%s" % (pid, provider, self.ci_account(), d.region,
-                                                  pid, d.name))
+        values = (pid, provider, self.ci_account(),
+                  "%s-docker.pkg.dev/%s/%s" % (d.region, pid, d.name))
+        variables = ",".join("%s=%s" % (n, v) for n, v in
+                             zip(common.ci_secret_names(self.env), values))
         a = {"owner": d.owner, "name": d.repo_name, "kind": "secrets", "variables": variables}
         if self.created_or_found() or self.registry_created or self.identity_changed:
             a["replace"] = "yes"
@@ -3632,12 +3980,34 @@ class Apply(object):
         the folder), and only what confirmRemove names: in a later command of a run,
         what is already removed is no longer listed, and is not asked for; the pieces of
         the components and the database are those the first command that reached them
-        took (the carry's `removal`), and the run goes on from where it was."""
-        p = self.first
-        removing = self.removes(p)
-        if self.remove_arg is None or (not removing and self.carry["removal"] is None):
+        took (the carry's `removal`), and the run goes on from where it was.
+
+        Stage 6.3a: in each declared environment, in order, each entered by go_to (a
+        later one only by may_enter_next: never while the removal of an earlier one is
+        left open), each by its own plan of the first plan (plan_of), with what
+        confirmRemove names of the union."""
+        if self.remove_arg is None:
             return
-        R = self.carry["removal"]
+        if not self.environments():
+            self.removal_in(self.first)  # an environment taken out, or none
+            return
+        self.each_environment(self.removal_idle, self.removal_here)
+
+    def removal_idle(self, environment):
+        """The first plan removes nothing of `environment`."""
+        return not self.removes(plan_of(self.first, environment))
+
+    def removal_here(self):
+        """The removal of the environment the run works in."""
+        self.here = plan_of(self.plan, self.env)
+        self.removal_in(plan_of(self.first, self.env))
+
+    def removal_in(self, p):
+        """The removal of one environment, by `p`, its plan of this command's first."""
+        removing = self.removes(p)
+        if self.remove_arg is None or (not removing and self.removal is None):
+            return
+        R = self.removal
         if (R["environment"] is not None) if R is not None else (
                 PP.ENVIRONMENT_NAME in removing and PP.ENVIRONMENT_NAME in self.remove_arg):
             # Stage 6.1c-2: an environment taken out, one name for all of it.
@@ -3648,7 +4018,7 @@ class Apply(object):
         hosts = [h for h in removing if "." in h and h in self.remove_arg
                  and classes.get(h) == PP.REMOVABLE and HOST_RE.fullmatch(h)]
         new = None
-        if self.carry["removal"] is None:
+        if self.removal is None:
             new = self.removal_of(p, removing)
             if not hosts and not new["pieces"] and new["database"] is None:
                 return
@@ -3676,7 +4046,7 @@ class Apply(object):
                 new["held"].append(c)
             if new["pieces"] or new["database"]:
                 self.carry["removal"] = new
-        if self.carry["removal"] is not None:
+        if self.removal is not None:
             failed = self.removal_phases(shared, sentences, items) or failed
         if items:
             if hosts_left:
@@ -3737,7 +4107,7 @@ class Apply(object):
           when that word is `removable`, and it is taken as `kept` when this module
           takes less than the plan found: a host not removable, a piece or a database
           the plan names and the rules here refuse, or no id."""
-        name = PP.ENVIRONMENT
+        name = PP.TAKEN_OUT
         o = p.outputs.get("removal")
         o = o if isinstance(o, dict) else {}
         e = o.get("environment")
@@ -3772,7 +4142,7 @@ class Apply(object):
         proposed = o.get("database")
         db = proposed
         if not (isinstance(db, str) and db in removing and db in self.remove_arg
-                and db == d.database and self.database_unused(p)):
+                and db == d.database(name) and self.database_unused(p)):
             db = None
         if pid is None:
             # Nothing in a GCP project is asked for without its id.
@@ -3805,7 +4175,7 @@ class Apply(object):
         GCP project itself, which takes with it the services, the accounts, the images
         and the CI identity. Whatever is left outside the project holds it: it stays,
         and the answer says what holds it."""
-        R = self.carry["removal"]
+        R = self.removal
         if R is None:
             R = self.environment_removal_of(p, removing)
             if R is None:
@@ -3887,7 +4257,7 @@ class Apply(object):
 
     def environment_named(self):
         """The run's removal is an environment's, and confirmRemove names it."""
-        R = self.carry["removal"]
+        R = self.removal
         return R is not None and R["environment"] is not None \
             and PP.ENVIRONMENT_NAME in (self.remove_arg or [])
 
@@ -3897,7 +4267,7 @@ class Apply(object):
         four names); mode=plan, a read, when it read none, so that the gate knows the
         four are absent in this run. `secretsGone` only when the answer names the four,
         each `removed` or `absent`. True when it failed."""
-        E = self.carry["removal"]["environment"]
+        E = self.removal["environment"]
         d = self.decl()
         removing = bool(E["secrets"])
         if removing and not self.environment_named():
@@ -3939,7 +4309,7 @@ class Apply(object):
         (roles_went_last), and the four CI secrets ended removed or absent. Anything
         kept, blocked, failed or not read holds the project: gcp_environment-remove
         mode=apply is not invoked."""
-        R = self.carry["removal"]
+        R = self.removal
         E = R["environment"]
         parts = []
         left = [h for h in E["hosts"] if h not in E["hostsGone"]]
@@ -3969,7 +4339,7 @@ class Apply(object):
         """The gate's check of the order: when the first plan proposed the database or
         a database user, the roles' phase ran, and ran after the database's and the
         users' (the carry's `done` is in the order the phases ran)."""
-        R = self.carry["removal"]
+        R = self.removal
         if R["database"] is None and not any("user" in v for v in R["pieces"].values()):
             return True
         done = R["done"]
@@ -3990,7 +4360,7 @@ class Apply(object):
         (project_holds). The skill checks the project again, whole, and refuses by
         itself while an account of it holds a role on the shared project. True when it
         failed."""
-        E = self.carry["removal"]["environment"]
+        E = self.removal["environment"]
         pid = E["projectId"]
         if pid is None or shared is None or E["project"] != "removable" \
                 or self.project_holds():
@@ -4030,7 +4400,7 @@ class Apply(object):
         names and never the shared project; this command's first plan is still of the
         environment taken out, merged; and the gate holds nothing. Anything else is a
         bug of this module, and nothing is invoked then."""
-        R = self.carry["removal"]
+        R = self.removal
         E = (R or {}).get("environment")
         if not (E is not None and self.environment_named() and not self.halted
                 and E["project"] == "removable" and E["projectId"] == pid
@@ -4074,7 +4444,7 @@ class Apply(object):
                 out[c] = list(v)
         db = (o or {}).get("database")
         if not (isinstance(db, str) and db in removing and db in self.remove_arg
-                and db == d.database and self.database_unused(p)):
+                and db == d.database(self.env) and self.database_unused(p)):
             db = None
         start = (o or {}).get("start") is True
         pieces = dict((c, out[c]) for c in removal_order(out))
@@ -4138,7 +4508,7 @@ class Apply(object):
     def removal_item(self, c):
         """The item of a component, or of a declared component's database access, that
         was not all removed."""
-        R = self.carry["removal"]
+        R = self.removal
         if c in self.decl().names or (R is not None and R["environment"] is not None):
             return item("removal: %s" % c, ACCESS_HOW % c)
         return item("removal: %s" % c, COMPONENT_HOW % c)
@@ -4151,7 +4521,7 @@ class Apply(object):
         component holds that component's later phases (`held`); the database that is
         not removed holds every phase after it. Adds to `sentences` and `items` what was
         not removed; True when something failed."""
-        R = self.carry["removal"]
+        R = self.removal
         failed = False
         self.removal_sentences = sentences
         self.removal_specials = {}
@@ -4187,7 +4557,7 @@ class Apply(object):
     def halt(self, said, one=None):
         """Nothing after this phase is removed in this run: every component is held,
         every later phase counts as done, and the sentences say why."""
-        R = self.carry["removal"]
+        R = self.removal
         for c in R["pieces"]:
             if c not in R["held"]:
                 R["held"].append(c)
@@ -4204,13 +4574,13 @@ class Apply(object):
     def pieces_of(self, piece):
         """The components of the carry's `removal` with `piece`, in its order, that no
         failed phase holds."""
-        R = self.carry["removal"]
+        R = self.removal
         return [c for c, v in R["pieces"].items() if piece in v and c not in R["held"]]
 
     def hold(self, c, r=None):
         """A phase did not end well for `c`: its later phases are held; the sentences of
         the skill's answer that name it are said."""
-        R = self.carry["removal"]
+        R = self.removal
         if c not in R["held"]:
             R["held"].append(c)
         if r is not None:
@@ -4227,7 +4597,7 @@ class Apply(object):
         return out
 
     def gone_piece(self, c, piece):
-        R = self.carry["removal"]
+        R = self.removal
         v = R["gone"].setdefault(c, [])
         if piece not in v:
             v.append(piece)
@@ -4235,7 +4605,7 @@ class Apply(object):
 
     def removal_names(self):
         """What the carry's `removal` may remove: its components and its database."""
-        R = self.carry["removal"]
+        R = self.removal
         return list(R["pieces"]) + ([R["database"]] if R["database"] else [])
 
     def instance(self):
@@ -4244,14 +4614,14 @@ class Apply(object):
     def access_base(self, shared):
         d = self.decl()
         return {"sharedProjectId": shared, "instance": self.instance(), "project": d.name,
-                "projectId": self.current_project_id(), "environment": "dev"}
+                "projectId": self.current_project_id(), "environment": self.env}
 
     def phase_service(self, shared):
         """6.1b's gcp_deploy-remove for the components with `service`: with the shared
         project for a component with nothing of the database to remove (its service,
         then its account, as in stage 6.1b), without it for one whose roles or user go
         (its account then always stays, `kept-database`, until its user is gone)."""
-        R = self.carry["removal"]
+        R = self.removal
         d = self.decl()
         failed = False
         comps = self.pieces_of("service")
@@ -4335,7 +4705,7 @@ class Apply(object):
         point at."""
         failed = False
         comps = self.pieces_of("roles")
-        if self.carry["removal"]["environment"] is not None:
+        if self.removal["environment"] is not None:
             comps = self.roles_last(comps)
         for batch in PP.removal_batches(self.access_allowed(comps)):
             self.only_access(batch, "roles")
@@ -4351,7 +4721,7 @@ class Apply(object):
         the database and the users' phases ran, the database is not left, and the
         component's user, when the plan named it, ended removed or absent. Every other
         component is held: its roles are the evidence the next plan reads."""
-        R = self.carry["removal"]
+        R = self.removal
         done = R["done"]
         ended = "database" in done and "users" in done and "roles" not in done \
             and (R["database"] is None or R["databaseGone"] in DATABASE_GONE)
@@ -4368,7 +4738,7 @@ class Apply(object):
         """What gcp-cloud-sql_access-remove mode=apply answered for `batch`: the pieces
         gone, the users read gone (`usersGone`), the users kept, or the component held.
         True when it failed."""
-        R = self.carry["removal"]
+        R = self.removal
         entries = self.entries_of(r, batch)
         if _status(r) in ("removed", "failed"):
             self.mark_changed(cloud=True)  # a removal ran, or may have
@@ -4404,7 +4774,7 @@ class Apply(object):
         start (sub-step 12a): the night stop read right before it, never a second
         start, the wait for the instance, every sentence around it; confirmRemove,
         which names that removal, stands for confirm=yes for this start only."""
-        R = self.carry["removal"]
+        R = self.removal
         users = self.pieces_of("user")
         if not R["start"] or not (R["database"] or users):
             return False
@@ -4468,11 +4838,11 @@ class Apply(object):
         """The wait for the shared instance, thirty tries for the whole run, as sub-step
         12a's: the read the removal makes next (gcp-cloud-sql_database-remove mode=plan,
         or part=users mode=plan), until it reads the instance running."""
-        R = self.carry["removal"]
+        R = self.removal
         if R["database"]:
             skill, a = "gcp-cloud-sql_database-remove", {
                 "sharedProjectId": shared, "instance": self.instance(),
-                "project": self.decl().name, "environment": "dev", "mode": "plan"}
+                "project": self.decl().name, "environment": self.env, "mode": "plan"}
         else:
             skill, a = "gcp-cloud-sql_access-remove", dict(
                 self.access_base(shared), components=",".join(users[:PP.REMOVAL_BATCH]),
@@ -4519,7 +4889,7 @@ class Apply(object):
         """gcp-cloud-sql_database-remove mode=apply: the copy, read back, then the
         database. A database that is not removed (nor read absent) holds every phase
         after it: the run says why and stops."""
-        R = self.carry["removal"]
+        R = self.removal
         db = R["database"]
         if db is None:
             return False
@@ -4531,7 +4901,7 @@ class Apply(object):
         self.only_database(db)
         r = self.call(DB, "gcp-cloud-sql_database-remove",
                       {"sharedProjectId": shared, "instance": self.instance(),
-                       "project": self.decl().name, "environment": "dev", "mode": "apply"},
+                       "project": self.decl().name, "environment": self.env, "mode": "apply"},
                       what="the removal of the database")
         o = _out(r)
         st = _status(r)
@@ -4562,7 +4932,7 @@ class Apply(object):
         """gcp-cloud-sql_access-remove part=users: mode=apply for the components with
         `user`; mode=plan for those whose account goes and whose user the plan read
         absent, so that `usersGone` names only users this run read absent or removed."""
-        R = self.carry["removal"]
+        R = self.removal
         failed = False
         users = self.access_allowed(self.pieces_of("user"))
         for batch in PP.removal_batches(users):
@@ -4599,7 +4969,7 @@ class Apply(object):
         """gcp_deploy-remove mode=apply with the shared project and `usersGone`: exactly
         the components whose user this run read absent or removed, and whose account
         is still to go (after its service, its roles and its user)."""
-        R = self.carry["removal"]
+        R = self.removal
         d = self.decl()
         failed = False
         comps = [c for c in self.pieces_of("account") if c in R["usersGone"]
@@ -4622,7 +4992,7 @@ class Apply(object):
     def phase_images(self, shared):
         """gcp-artifact-registry_images-remove mode=apply, every image to remove in one
         call; never one of a component either declaration has."""
-        R = self.carry["removal"]
+        R = self.removal
         d = self.decl()
         comps = self.pieces_of("images")
         if not comps:
@@ -4676,7 +5046,7 @@ class Apply(object):
         and that no declaration declares with `"database": true`; a declared one only
         when both declarations declare it without it. Anything else is a bug of this
         module, and nothing is invoked then."""
-        R = self.carry["removal"]
+        R = self.removal
         d = self.decl()
         own = dict((c["name"], c) for c in d.components)
         copy = getattr(self.first.reads, "repository_components", None) \
@@ -4706,8 +5076,8 @@ class Apply(object):
         read holds it: database_unused). Anything else is a bug of this module, and
         nothing is invoked then."""
         d = self.decl()
-        R = self.carry["removal"]
-        if db != d.database or R["database"] != db or db not in (self.remove_arg or []) \
+        R = self.removal
+        if db != d.database(self.env) or R["database"] != db or db not in (self.remove_arg or []) \
                 or d.database_components or db == "postgres" or self.first is None \
                 or not self.database_unused(self.first):
             raise AssertionError("a database that is not to remove would be removed: %s"
@@ -4781,7 +5151,7 @@ class Apply(object):
         """Right before each removing skill is invoked in mode=apply: every host it is
         given is one this command's first plan removes and confirmRemove names. Anything
         else reaching this point is a bug of this module, and nothing is invoked then."""
-        R = self.carry["removal"]
+        R = self.removal
         if R is not None and R["environment"] is not None:
             # Stage 6.1c-2: the hosts of an environment go under its own name, and only
             # those the run's removal took from its first plan.
@@ -4885,7 +5255,7 @@ class Apply(object):
     def step_5(self, stop_items=None, stop_sentences=(), own_items=False):
         args = self.plan_args()
         p = self.make_plan(args, "the last plan")
-        if self.carry["apisEnabled"]:
+        if self.carry["apisEnabled"]:  # the wait of the carry's environment
             self.carry["apisTries"] = 0
             p = self.poll_plan(p, args)
         if stop_items is not None:
@@ -4906,10 +5276,12 @@ class Apply(object):
             self.end("unchanged", p.pending)
         if not self.changed:
             self.end("pending", self.left_items(p))
-        if self.project and action(p, "environment dev") == "create":
-            pid, how = self.project["id"], self.project["how"]
-            self.end("updated", [item("environment dev", NOT_VISIBLE_HOW % (pid, how))],
-                     sentences=[CREATION_NOT_VISIBLE % (pid, how)])
+        created = self.carry["project"]
+        row = PP.environment_item(self.carry["environment"])
+        if created and action(p, row) == "create":
+            pid, how = created["id"], created["how"]
+            self.end("updated", [item(row, NOT_VISIBLE_HOW % (pid, how, row))],
+                     sentences=[CREATION_NOT_VISIBLE % (pid, how, row)])
         self.end("updated", self.left_items(p))
 
     def left_items(self, p):
@@ -4917,19 +5289,24 @@ class Apply(object):
         owner does."""
         out = []
         holds = self.login_holds(p)
+        created = self.carry["project"]
         for name, st, act in p.items:
             if act in (NONE, "merge it", "fix the folder") or owner_row(p, (name, st, act)):
                 continue
+            row, environment = PP.row_of(name)
             if act == "generate":
                 if holds:
                     continue
-                how = self.creation_wait() if self.project else GENERATE_HOW
+                how = self.creation_wait() if created else GENERATE_HOW
             elif removal_row((name, st, act)):
                 out.append(self.remove_item(p))
                 continue
-            elif name == "environment dev" and act == "create" and not self.project:
-                how = BIRTH_ENVIRONMENT_HOW
-            elif self.project:
+            elif environment is not None and row == PP.environment_item(environment) \
+                    and act == "create" and not (
+                        created and environment == self.carry["environment"]):
+                # Stage 6.3a: a later environment's GCP project is its own run's.
+                how = BIRTH_ENVIRONMENT_HOW % environment
+            elif created:
                 how = self.creation_wait()
             else:
                 how = self.needed_confirmation(p)
@@ -4940,7 +5317,7 @@ class Apply(object):
     def files_after_the_cloud(self, p):
         """"The files after the cloud": the last plan, made after the cloud, has files to
         generate (or step 0a wrote files), and nothing holds them."""
-        if self.created_or_found() or not self.decl().environments:
+        if self.carry["project"] is not None or not self.decl().environments:
             return False
         if not self.ran_environment:
             return False
@@ -5180,12 +5557,24 @@ def _parsed(raw):
         return None
 
 
+def declared_environments(parsed):
+    """The environments the declaration's file declares, in its order; the one of an
+    environment taken out (PP.TAKEN_OUT) when it declares none; None when the file is not
+    a declaration's JSON (the plan then fails on it)."""
+    if not isinstance(parsed, dict):
+        return None
+    environments = parsed.get("environments")
+    if isinstance(environments, dict) and environments:
+        return list(environments)
+    return [PP.TAKEN_OUT]
+
+
 def run(args, ctx):
     raw = read_declaration_bytes()
     carried = ctx.carried(common.carry_digest(raw, args))
     carry = new_carry()
     if carried is not None:
-        valid = _valid_carry(carried)
+        valid = _valid_carry(carried, declared_environments(_parsed(raw)))
         if valid is None:
             ctx.refuse_carry("invalid")  # a carry this module did not write: a new run
         else:

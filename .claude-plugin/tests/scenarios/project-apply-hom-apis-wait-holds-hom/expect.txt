@@ -1,0 +1,16 @@
+# dev's GCP project has one API off, and no service exists in hom. One confirmed run enables the
+# API in dev; every read of dev's image repository after it is refused, as an API just enabled
+# refuses it, until the limit of 10 tries passes. While dev waits for its APIs, hom is not
+# started: no service of hom is created, and the answer names dev's APIs only.
+CALLED ^services enable sts\.googleapis\.com --project=aleogr-dev-demo-ab12$
+COUNT 10 ^artifacts repositories describe demo .*--project=aleogr-dev-demo-ab12 
+COUNT 9 ^sleep 30$
+NOT_CALLED ^services enable .*aleogr-hom-demo-ab12
+NOT_CALLED ^(iam service-accounts create|run deploy|run services add-iam-policy-binding|iap web add-iam-policy-binding|iam service-accounts add-iam-policy-binding) 
+NOT_CALLED ^artifacts repositories (create|set-cleanup-policies|add-iam-policy-binding)
+NOT_CALLED ^gh secret set|^projects create|--method|^gh pr create|^git (switch|add|commit|-c credential)
+OUTPUT still refused after 10 tries
+OUTPUT "item": "apis", "reason": "manual", "how": "the APIs were just enabled
+OUTPUT_NOT "item": "[^"]* hom", "reason"
+OUTPUT_NOT ^In hom:$
+OUTPUT "status": "updated"

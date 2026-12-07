@@ -1,0 +1,16 @@
+# As dev-then-hom, but the service api of hom is never made (its deploy is refused and the read
+# after it does not find it). dev's services are made and stay; the run stops in hom, and the
+# answer says what is left in hom: the item services hom, the last table's row of hom, and the
+# addresses of dev only.
+CALLED ^run deploy demo-web .*--project=aleogr-dev-demo-ab12 
+CALLED ^run deploy demo-api .*--project=aleogr-hom-demo-ab12 
+NOT_CALLED ^run deploy demo-web .*--project=aleogr-hom-demo-ab12
+NOT_CALLED ^run services (delete|remove-iam-policy-binding) |^iam service-accounts delete
+NOT_CALLED ^gh secret set|--method|^gh pr create|^git (switch|add|commit|-c credential)|^projects create
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| services hom \| missing: api, web \| create \|$
+OUTPUT "item": "services hom", "reason": "manual", "how": "the services were not all made as declared: run /aleogr:project-plan
+OUTPUT_NOT "item": "services", "reason"
+OUTPUT ^api: https://demo-api-123456789012\.us-central1\.run\.app$
+OUTPUT_NOT ^In hom:$
+OUTPUT_NOT PERMISSION_DENIED

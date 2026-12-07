@@ -1,0 +1,22 @@
+# hom is declared and merged, and its GCP project does not exist yet: the row environment hom
+# is missing, to create, and every row of hom after it follows it, never a row of dev. Every
+# row of dev is as declared. Nothing in hom is read past the search by its labels.
+CALLED ^projects list .*labels\.aleogr-environment=hom
+NOT_CALLED aleogr-hom-demo-ab12
+OUTPUT ^\| environment dev \| exists \| none \|$
+OUTPUT ^\| apis \| enabled \| none \|$
+OUTPUT ^\| registry \| as declared \| none \|$
+OUTPUT ^\| ci identity \| as declared \| none \|$
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT ^\| environment hom \| missing \| create \|$
+OUTPUT ^\| apis hom \| follows the environment \| none \|$
+OUTPUT ^\| registry hom \| follows the environment \| none \|$
+OUTPUT ^\| ci identity hom \| follows the environment \| none \|$
+OUTPUT ^\| services hom \| follows the environment \| none \|$
+OUTPUT ^\| ci secrets hom \| follows the environment \| none \|$
+OUTPUT "item": "environment hom", "state": "missing", "action": "create"
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": null \}
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "status": "would-update"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

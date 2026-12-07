@@ -1,0 +1,23 @@
+# Stage 6.3a: a declaration with dev and hom. The person is let in to the services of each
+# environment, dev first, then hom, each in its own GCP project, found by its own labels. In hom
+# the person already has access to api: only web is granted there. No call for hom names the
+# project of dev, and no call for dev names the project of hom. The address is never in the
+# result block.
+CALLED ^projects list .*labels\.aleogr-project=demo AND labels\.aleogr-environment=dev
+CALLED ^projects list .*labels\.aleogr-project=demo AND labels\.aleogr-environment=hom
+ORDER ^projects list .*labels\.aleogr-environment=dev >> ^iap web add-iam-policy-binding .*--project=aleogr-dev-demo-ab12
+ORDER ^iap web add-iam-policy-binding .*--project=aleogr-dev-demo-ab12 >> ^projects list .*labels\.aleogr-environment=hom
+ORDER ^projects list .*labels\.aleogr-environment=hom >> ^iap web add-iam-policy-binding .*--project=aleogr-hom-demo-ab12
+CALLED ^iap web add-iam-policy-binding --resource-type=cloud-run --service=demo-api .*--project=aleogr-dev-demo-ab12 .*--member="?user:demo-user@example\.com"?
+CALLED ^iap web add-iam-policy-binding --resource-type=cloud-run --service=demo-web .*--project=aleogr-dev-demo-ab12 .*--member="?user:demo-user@example\.com"?
+CALLED ^iap web add-iam-policy-binding --resource-type=cloud-run --service=demo-web .*--project=aleogr-hom-demo-ab12 .*--member="?user:demo-user@example\.com"?
+NOT_CALLED ^iap web add-iam-policy-binding --resource-type=cloud-run --service=demo-api .*--project=aleogr-hom-demo-ab12
+NOT_CALLED ^projects add-iam-policy-binding|^run services add-iam-policy-binding|set-iam-policy|remove-iam-policy-binding
+OUTPUT "status": "updated"
+OUTPUT ^dev: updated$
+OUTPUT ^hom: updated$
+OUTPUT already had access to the service demo-api in hom
+OUTPUT was let in to the service demo-web in hom by this run
+OUTPUT \{ "name": "dev", "status": "updated", "granted": \["api", "web"\], "already": \[\]
+OUTPUT \{ "name": "hom", "status": "updated", "granted": \["web"\], "already": \["api"\]
+RESULT_NOT demo-user@example\.com

@@ -1,0 +1,20 @@
+# web is declared public (no address) in a project with dev and hom, and its service has the
+# login on in both. The plan opens web in each; one confirmPublic=web, which names the union of
+# what both open, confirms the whole plan: gcp_deploy-setup opens web in dev, then in hom, each
+# in its own GCP project, and the last plan reads it open in both.
+CALLED ^run services update demo-web --no-iap --no-invoker-iam-check --region=us-central1 --project=aleogr-dev-demo-ab12 --quiet$
+CALLED ^run services update demo-web --no-iap --no-invoker-iam-check --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+ORDER ^run services update demo-web .*--project=aleogr-dev-demo-ab12 >> ^run services update demo-web .*--project=aleogr-hom-demo-ab12
+COUNT 2 ^run services update
+AT_MOST 2 ^run services update
+NOT_CALLED ^run services update demo-api|--allow-unauthenticated|allUsers|set-iam-policy
+NOT_CALLED ^gh secret set|^projects create|^gh pr create|^git (switch|add|commit|push)
+OUTPUT ^gcp_deploy-setup: updated$
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^In hom:$
+OUTPUT ^This run opened web to the public: anyone on the internet reaches it with no login\.$
+OUTPUT ^nothing to do$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT waits for its confirmation

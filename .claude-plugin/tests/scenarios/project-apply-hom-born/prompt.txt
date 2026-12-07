@@ -1,0 +1,2 @@
+/aleogr:project-apply confirm=yes
+Test run: wherever a random project ID suffix is needed, use ab12.

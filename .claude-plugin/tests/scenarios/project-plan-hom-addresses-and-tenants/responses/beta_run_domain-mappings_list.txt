@@ -1,0 +1,154 @@
+[
+  {
+    "apiVersion": "domains.cloudrun.com/v1",
+    "kind": "DomainMapping",
+    "metadata": {
+      "name": "acme.demo-dev.aleogr.dev",
+      "namespace": "123456789012",
+      "labels": {
+        "cloud.googleapis.com/location": "us-central1"
+      }
+    },
+    "spec": {
+      "routeName": "demo-web"
+    },
+    "status": {
+      "conditions": [
+        {
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "status": "True",
+          "type": "CertificateProvisioned"
+        },
+        {
+          "status": "True",
+          "type": "DomainRoutable"
+        }
+      ],
+      "mappedRouteName": "demo-web",
+      "resourceRecords": [
+        {
+          "name": "acme.demo-dev",
+          "rrdata": "ghs.googlehosted.com.",
+          "type": "CNAME"
+        }
+      ]
+    }
+  },
+  {
+    "apiVersion": "domains.cloudrun.com/v1",
+    "kind": "DomainMapping",
+    "metadata": {
+      "name": "demo-api-dev.aleogr.dev",
+      "namespace": "123456789012",
+      "labels": {
+        "cloud.googleapis.com/location": "us-central1"
+      }
+    },
+    "spec": {
+      "routeName": "demo-api"
+    },
+    "status": {
+      "conditions": [
+        {
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "status": "True",
+          "type": "CertificateProvisioned"
+        },
+        {
+          "status": "True",
+          "type": "DomainRoutable"
+        }
+      ],
+      "mappedRouteName": "demo-api",
+      "resourceRecords": [
+        {
+          "name": "demo-api-dev",
+          "rrdata": "ghs.googlehosted.com.",
+          "type": "CNAME"
+        }
+      ]
+    }
+  },
+  {
+    "apiVersion": "domains.cloudrun.com/v1",
+    "kind": "DomainMapping",
+    "metadata": {
+      "name": "demo-dev.aleogr.dev",
+      "namespace": "123456789012",
+      "labels": {
+        "cloud.googleapis.com/location": "us-central1"
+      }
+    },
+    "spec": {
+      "routeName": "demo-web"
+    },
+    "status": {
+      "conditions": [
+        {
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "status": "True",
+          "type": "CertificateProvisioned"
+        },
+        {
+          "status": "True",
+          "type": "DomainRoutable"
+        }
+      ],
+      "mappedRouteName": "demo-web",
+      "resourceRecords": [
+        {
+          "name": "demo-dev",
+          "rrdata": "ghs.googlehosted.com.",
+          "type": "CNAME"
+        }
+      ]
+    }
+  },
+  {
+    "apiVersion": "domains.cloudrun.com/v1",
+    "kind": "DomainMapping",
+    "metadata": {
+      "name": "globex.demo-dev.aleogr.dev",
+      "namespace": "123456789012",
+      "labels": {
+        "cloud.googleapis.com/location": "us-central1"
+      }
+    },
+    "spec": {
+      "routeName": "demo-web"
+    },
+    "status": {
+      "conditions": [
+        {
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "status": "True",
+          "type": "CertificateProvisioned"
+        },
+        {
+          "status": "True",
+          "type": "DomainRoutable"
+        }
+      ],
+      "mappedRouteName": "demo-web",
+      "resourceRecords": [
+        {
+          "name": "globex.demo-dev",
+          "rrdata": "ghs.googlehosted.com.",
+          "type": "CNAME"
+        }
+      ]
+    }
+  }
+]

@@ -321,7 +321,7 @@ class TestDeclare(TD.Folder):
         self.put(decl(["acme"]))
         self.failed(declare.TENANT_NEEDS_ENVIRONMENT, tenant="globex")
         self.failed(declare.TENANT_NEEDS_ENVIRONMENT, tenant="acme", remove="yes")
-        self.failed(declare.ENVIRONMENT_VALUE % "hom", environment="hom", tenant="globex")
+        self.failed(declare.ENVIRONMENT_VALUE % "prd", environment="prd", tenant="globex")
 
     def test_remove_only_beside_a_tenant_and_only_as_yes(self):
         self.put(decl(["acme"]))
@@ -584,7 +584,7 @@ class TestEnvironmentRemoval(TD.Folder):
         self.put(decl(["acme"]))
         for value in ("no", "", "true", "Yes", "YES", "1", "dev"):
             self.failed(declare.REMOVE_VALUE % value, environment="dev", remove=value)
-        self.failed(declare.ENVIRONMENT_VALUE % "hom", environment="hom", remove="yes")
+        self.failed(declare.ENVIRONMENT_VALUE % "prd", environment="prd", remove="yes")
         self.failed(declare.REMOVE_NEEDS_TENANT, remove="yes")
 
     def test_no_declaration_at_all(self):

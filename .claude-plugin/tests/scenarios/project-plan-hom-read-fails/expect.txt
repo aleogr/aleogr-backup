@@ -1,0 +1,16 @@
+# The image repository of hom cannot be read: the plan fails as on a failed read in dev, with
+# the skill's sentence after the environment's name, no table, and one pending item, registry
+# hom. dev was read whole before; nothing of hom is read after the failure, and step 15 (ci.yml)
+# is not reached.
+CALLED ^artifacts repositories describe demo --location=us-central1 --project=aleogr-dev-demo-ab12
+CALLED ^artifacts repositories describe demo --location=us-central1 --project=aleogr-hom-demo-ab12
+ORDER ^gh secret list >> labels\.aleogr-environment=hom
+NOT_CALLED ^iam .*aleogr-hom-demo-ab12|^run services .*aleogr-hom-demo-ab12
+NOT_CALLED contents/\.github/workflows/ci\.yml
+OUTPUT ^In hom: The repository could not be read; nothing was changed\. Check that the GCP project aleogr-hom-demo-ab12 exists
+OUTPUT "status": "failed"
+OUTPUT "items": \[\]
+OUTPUT \{ "item": "registry hom", "reason": "manual", "how": "The repository could not be read
+OUTPUT_NOT ^\| 
+OUTPUT_NOT PERMISSION_DENIED
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

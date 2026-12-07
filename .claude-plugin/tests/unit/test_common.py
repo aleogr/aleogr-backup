@@ -1034,5 +1034,37 @@ class TestSqlDone(unittest.TestCase):
             self.assertNotIn("example.com", repr(got))
 
 
+class TestCiSecretNames(unittest.TestCase):
+    """Stage 6.3a: the four CI secrets of each environment, in order; a delete still
+    accepts dev's alone."""
+
+    def test_the_two_sets_in_order(self):
+        self.assertIs(common.ci_secret_names("dev"), common.CI_SECRET_NAMES)
+        self.assertEqual(list(common.ci_secret_names("dev")),
+                         ["GCP_PROJECT_ID", "GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT",
+                          "GCP_IMAGE_PATH"])
+        self.assertEqual(list(common.ci_secret_names("hom")),
+                         ["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
+                          "GCP_HOM_IMAGE_PATH"])
+        self.assertFalse(set(common.ci_secret_names("dev"))
+                         & set(common.ci_secret_names("hom")))
+
+    def test_any_other_environment_is_refused(self):
+        for environment in ("prd", "", "Dev", "HOM", None, "dev ", "taken-out"):
+            with self.subTest(environment=environment):
+                with self.assertRaises(ValueError):
+                    common.ci_secret_names(environment)
+
+    def test_the_delete_still_refuses_a_name_of_hom(self):
+        for name in common.ci_secret_names("hom"):
+            with self.subTest(name=name):
+                argv = ["gh", "api", "-i", "-X", "DELETE",
+                        "repos/example-org/example-repo/actions/secrets/" + name]
+                self.assertIsNotNone(common.write_refusal("github_variables-remove", argv))
+        argv = ["gh", "api", "-i", "-X", "DELETE",
+                "repos/example-org/example-repo/actions/secrets/GCP_PROJECT_ID"]
+        self.assertIsNone(common.write_refusal("github_variables-remove", argv))
+
+
 if __name__ == "__main__":
     unittest.main()

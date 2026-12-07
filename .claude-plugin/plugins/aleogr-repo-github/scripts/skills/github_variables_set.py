@@ -105,7 +105,30 @@ def validate(args):
     problem = G.mode_problem(args)
     if problem:
         return None, problem
+    if kind == "secrets":
+        problem = secret_names_problem([n for n, _ in variables])
+        if problem:
+            return None, problem
     return (kind, variables, args.get("replace") == "yes"), None
+
+
+ENVIRONMENTS = ("dev", "hom")
+
+
+def secret_names_problem(names):
+    """None when every name is a CI secret of one environment (common.ci_secret_names),
+    else the sentence: a name of no environment, or names of two."""
+    sets = [(e, common.ci_secret_names(e)) for e in ENVIRONMENTS]
+    for name in names:
+        if not any(name in s for _, s in sets):
+            return ("variables is not valid: the secret %s is not one the tooling sets; "
+                    "kind=secrets sets the CI secrets of one environment: %s."
+                    % (name, "; ".join("%s for %s" % (", ".join(s), e) for e, s in sets)))
+    held = [e for e, s in sets if any(n in s for n in names)]
+    if len(held) > 1:
+        return ("variables is not valid: it names CI secrets of %s; one call sets the CI "
+                "secrets of one environment." % " and ".join(held))
+    return None
 
 
 def outputs(to_set=(), already=()):

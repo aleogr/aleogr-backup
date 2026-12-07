@@ -1,0 +1,38 @@
+# api has its own address, web the project's; dev has the tenants acme and globex, hom the tenant
+# acme. Each environment reads its own hosts in its own GCP project: dev's
+# <project>-...-dev.<domain>, hom's demo-api-hom.<domain>, demo-hom.<domain> and
+# acme.demo-hom.<domain>. The list of the DNS records marked with the project holds the
+# records of both: each environment tells only its own, and nothing is said to be no longer
+# declared. Every host of both is as declared: nothing to do.
+OUTPUT ^\| addresses \| as declared \| none \|$
+OUTPUT ^\| addresses hom \| as declared \| none \|$
+CALLED ^beta run domain-mappings describe --domain=demo-api-dev\.aleogr\.dev --region=us-central1 --project=aleogr-dev-demo-ab12 --format=json$
+CALLED ^beta run domain-mappings describe --domain=demo-api-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12 --format=json$
+CALLED ^beta run domain-mappings describe --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12 --format=json$
+CALLED ^beta run domain-mappings describe --domain=acme\.demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12 --format=json$
+NOT_CALLED --domain=[a-z.-]*-dev\.aleogr\.dev .*--project=aleogr-hom-demo-ab12
+NOT_CALLED --domain=[a-z.-]*-hom\.aleogr\.dev .*--project=aleogr-dev-demo-ab12
+NOT_CALLED globex\.demo-hom
+CALLED dns_records\?name=demo-hom\.aleogr\.dev <<< header
+CALLED dns_records\?name=acme\.demo-hom\.aleogr\.dev <<< header
+ORDER dns_records\?name=globex\.demo-dev >> --domain=demo-api-hom\.aleogr\.dev
+CALLED ^beta run domain-mappings list --region=us-central1 --project=aleogr-dev-demo-ab12 --format=json$
+CALLED ^beta run domain-mappings list --region=us-central1 --project=aleogr-hom-demo-ab12 --format=json$
+COUNT 2 dns_records\?comment\.exact=aleogr:demo
+# The block: dev's addresses as today; hom's in environments.hom, each tenant's naming hom.
+OUTPUT \{ "component": "web", "host": "globex\.demo-dev\.aleogr\.dev", "url": "https://globex\.demo-dev\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready", "tenant": "globex", "environment": "dev" \}$
+OUTPUT "repositoryTenants": \["acme", "globex"\],$
+OUTPUT "environments": \{ "hom": .*"addresses": \[\{ "component": "api", "host": "demo-api-hom\.aleogr\.dev", "url": "https://demo-api-hom\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready" \}, \{ "component": "web", "host": "demo-hom\.aleogr\.dev", "url": "https://demo-hom\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready" \}, \{ "component": "web", "host": "acme\.demo-hom\.aleogr\.dev", "url": "https://acme\.demo-hom\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready", "tenant": "acme", "environment": "hom" \}\], "repositoryTenants": \["acme"\] \} \}
+OUTPUT_NOT Not declared, still there|notDeclared|could not be read|were not read|was not read|"removes"
+OUTPUT_NOT ^In hom:
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+OUTPUT "pending": \[\]
+# Every plan of the addresses: nothing is created, changed or removed, no method but GET,
+# nothing waits, and neither the key, the zone's id nor the shared project's id is in the
+# answer.
+NOT_CALLED domain-mappings (create|delete|update|replace)
+NOT_CALLED --request (POST|PUT|PATCH|DELETE)
+NOT_CALLED --force-override|^sleep
+OUTPUT_NOT fixture-key|Bearer|0123456789abcdef
+RESULT_NOT aleogr-shared-ab12

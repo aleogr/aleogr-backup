@@ -483,6 +483,85 @@ class TestTheReviewOfPart3a(CarryCase):
                                   "This run started it."])
 
 
+
+class TestTheCarryOfAnEnvironment(CarryCase):
+    """project-apply's carry names the environment its fields belong to (stage 6.3a): it
+    is saved and recalled with it; a carry written before the stage, with no
+    environment, goes on in dev; one naming an environment the declaration does not
+    declare is refused as invalid and the run goes on as a new one. The real run() of
+    project-apply, its Apply a stand-in that records the carry it is given."""
+
+    DECLARATION = {"version": 1, "name": "demo", "environments": {"dev": {}, "hom": {}}}
+
+    def setUp(self):
+        super(TestTheCarryOfAnEnvironment, self).setUp()
+        from unittest import mock
+        from helpers import load_skill
+        self.skill = load_skill("aleogr", "project-apply")
+        self.seen = []
+        seen = self.seen
+
+        class Stand(object):
+            def __init__(self, args, ctx, carry, lost=None):
+                seen.append((json.loads(json.dumps(carry)), ctx.carry_refusal))
+                self.ctx, self.carry = ctx, carry
+
+            def run(self):
+                if not self.carry["changed"]:
+                    self.carry.update(changed=True, environment="hom")
+                    return self.ctx.continue_run("Waiting.", self.carry)
+                return self.ctx.result("updated", {}, lines=["done"])
+
+        raw = json.dumps(self.DECLARATION).encode("utf-8")
+        for target, value in (("Apply", Stand), ("read_declaration_bytes", lambda: raw)):
+            p = mock.patch.object(self.skill, target, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(common.Context, "check_suites", lambda *a, **k: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def first(self):
+        _, out, _ = self.command(self.skill, ["project-apply", "confirm=yes"])
+        words = next_words(out)
+        path = os.path.join(self.folder, words[-1][len("run="):] + ".json")
+        return words[1:], path
+
+    def edit(self, path, change):
+        with open(path) as f:
+            record = json.load(f)
+        change(record["carry"])
+        with open(path, "w") as f:
+            json.dump(record, f)
+
+    def test_the_environment_is_saved_and_recalled(self):
+        words, path = self.first()
+        self.assertEqual(self.seen[0][0]["environment"], "dev")
+        with open(path) as f:
+            self.assertEqual(json.load(f)["carry"]["environment"], "hom")
+        code, out, _ = self.command(self.skill, words)
+        self.assertEqual(code, 0)
+        self.assertEqual((self.seen[-1][0]["environment"], self.seen[-1][1]), ("hom", None))
+        self.assertTrue(out.startswith("done\n"))
+
+    def test_a_carry_with_no_environment_goes_on_in_dev(self):
+        words, path = self.first()
+        self.edit(path, lambda c: c.pop("environment"))
+        self.command(self.skill, words)
+        carry, refusal = self.seen[-1]
+        self.assertEqual((carry["environment"], carry["changed"], refusal), ("dev", True, None))
+
+    def test_an_environment_not_declared_is_refused_as_invalid(self):
+        for environment in ("prd", "staging", None):
+            self.seen[:] = []
+            words, path = self.first()
+            self.edit(path, lambda c: c.update(environment=environment))
+            self.command(self.skill, words)
+            carry, refusal = self.seen[-1]
+            self.assertEqual(refusal, "invalid", environment)
+            self.assertEqual((carry["environment"], carry["changed"]), ("dev", False))
+
+
 class TestTheClockAcrossCommands(unittest.TestCase):
     def setUp(self):
         common.reset_wait_budget()

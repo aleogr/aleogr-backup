@@ -1,0 +1,16 @@
+# No service exists yet in hom: the row services hom is missing: api, web, to create, while
+# the services of dev are as declared. Each is read in its own GCP project. The deploy jobs of
+# ci.yml stay dev's: both components get theirs, since their services exist in dev.
+CALLED ^run services describe demo-api --project=aleogr-dev-demo-ab12
+CALLED ^run services describe demo-api --project=aleogr-hom-demo-ab12
+CALLED ^run services describe demo-web --project=aleogr-hom-demo-ab12
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| ci identity hom \| as declared \| none \|$
+OUTPUT ^\| services hom \| missing: api, web \| create \|$
+OUTPUT ^\| ci secrets hom \| as declared \| none \|$
+OUTPUT "urls": \{ "api": "https://demo-api-123456789012\.us-central1\.run\.app", "web": "https://demo-web-123456789012\.us-central1\.run\.app" \}
+OUTPUT "environments": \{ "hom": \{ .*"urls": \{\}
+OUTPUT "ciDeployComponents": \["api", "web"\]
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "status": "would-update"
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))

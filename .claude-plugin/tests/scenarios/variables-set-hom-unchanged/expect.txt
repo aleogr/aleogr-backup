@@ -1,0 +1,9 @@
+CALLED ^gh secret list --repo example-org/example-repo --json name
+NOT_CALLED ^gh variable
+NOT_CALLED ^gh secret (delete|remove)
+NOT_CALLED ^gh secret set (GCP_PROJECT_ID|GCP_WIF_PROVIDER|GCP_CI_ACCOUNT|GCP_IMAGE_PATH|OTHER_TOKEN)
+RESULT_NOT aleogr-hom-demo-ab12|210987654321|us-central1|demo-ci@|OTHER_TOKEN
+NOT_CALLED ^gh secret set
+OUTPUT "status": "unchanged"
+OUTPUT "set": \[\]
+OUTPUT "already": \["GCP_HOM_CI_ACCOUNT", "GCP_HOM_IMAGE_PATH", "GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER"\]
