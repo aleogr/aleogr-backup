@@ -1,6 +1,6 @@
 {
   "name": "aleogr-repo-github",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "GitHub family: repositories, their settings, branch protection, the checkout that sends the first content (the declaration, and the project's settings file of Claude Code), the pull requests that propose changes, the CI file with its deploy jobs, and the Actions variables and secrets they read; the four CI secrets the tooling sets are removed when the project's environment is taken out, and no other.",
   "author": { "name": "aleogr" }
 }

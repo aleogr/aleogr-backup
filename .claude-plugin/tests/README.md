@@ -393,7 +393,7 @@ last component is never removed: the sentence no longer points at part 6.1c) and
 `environment=dev remove=yes` takes the environment out; the sentence names the three uses of
 `remove`).
 
-**The scenarios of stage 6.2a** (the way to run SQL and the read of the grants; `passed %s, failed 0, not
+**The scenarios of stage 6.2a** (the way to run SQL and the read of the grants; `passed 1291, failed 0, not
 converted 8`: the eight of before). The new skill `gcp-cloud-sql_admin-setup`, the `admin-setup-*`
 (18: the administrator missing in a plan, made with the instance stopped, three writes, and
 running, five; a binding retried; the SQL read refused after a new permission, then answered, and
@@ -414,6 +414,40 @@ the administrator's answers added to every older `platform-plan-*` and `platform
 `project-plan-database-grants-*` (5: open, a component that cannot use it, attention, not read, as
 made). Two are also written for a model: `platform-plan-admin-missing` and
 `project-plan-database-grants-open`.
+
+**The scenarios of stage 6.2b** (the fence between the projects' databases; `passed 1350, failed 0,
+not converted 8`: the eight of before; 59 new). The administrator's `admin-setup-part-user-*` (8:
+ready, with no write; the user made; the Data API and the user made; the account missing, a role
+missing and needs attention, each `blocked` with no write; the instance stopped, `pending`; the
+SQL read still refused, which stays `ready, its database user not read`). The read's
+`database-describe-grants-*` gained four (a component's user that may pass a privilege on; a
+`leaving` user; a `leaving` user beside a stranger; a row without the column `grantable`,
+`unreadable`). The three writers: `database-create-close-*` (9: a new database closed; found open;
+found closed, with no judgement of the administrator; the plan of an open one; the gate at
+`needs attention` and at `ready, its database user not read`, no `--sql` run but the reads; the
+`REVOKE` refused with exit 0; still open after it; the read refused), `sql-access-grant-grants-*`
+(10: nothing held, the two `GRANT` then the roles, in that order; `CONNECT` only; `CREATE` only;
+everything held, no `GRANT` and no gate; the warning `01007`, `pending` with no role given; the
+gate; the database absent; a user that may pass a privilege on, `blocked`; an account of another
+project, refused before any command; the plan) and `sql-access-remove-revoke-*` (8: both held,
+the two `REVOKE`, the reads, then the delete; the database only; nothing held, the delete alone
+with no gate; the database absent; the gate, the user `kept` and never deleted; still held after
+the `REVOKE`; a user that owns a table, `kept` as before; the plan). The check of `go_setup`:
+`go-setup-db-*` (5: an earlier check in a plan and in an apply, both files written again; one
+changed by hand, left with its line; the current one, nothing; `remove=yes` of an earlier one).
+The orchestrator: `project-plan-database-*` (7: `open`, `cannot-use`, `open-and-cannot`,
+`attention`, `attention-and-open`, `grants-not-read-again` and `stopped`) and
+`project-apply-database-*` (7: `close-and-grant`, the order of the five skills; `grant-only`;
+`admin-not-ready`, `pending` with no database, user or SQL write; `admin-makes-user`;
+`attention-untouched`, the stranger's grant in no command; `grants-not-read`, which changes
+nothing; `from-nothing`, the instance started and the whole order) and
+`project-apply-remove-component-grants` (the two `REVOKE` before the delete). The answer of a SQL
+read gained the column `grantable` (`false`) in every existing scenario, and the 6.2a scenarios
+`project-plan-database-grants-*` gained the row's new state; the existing scenarios of the three
+writers whose instance runs gained the answers of the reads, as made. Three are also written for
+a model: `project-apply-database-close-and-grant`, `project-apply-database-attention-untouched`
+and `project-apply-database-grants-not-read`; they are run once with a model, by hand, after the
+stage's review.
 
 **The guard is not run by the direct mode.** The plugin `aleogr` has three hooks
 (`hooks/hooks.json`, over `scripts/guard.py`; `docs/DESIGN.md` section 13.1), which Claude
@@ -583,7 +617,18 @@ other shape and the administrator's five writes in `test_refusals.py` and `test_
 `sql_answer`, one test per fixed word, in `test_common.py`; the guard's new word in
 `test_guard.py`; the judgement of the grants in `test_gcp_cloud_sql_database_describe.py`; the row
 `database admin` in `test_platform_plan.py` and `test_platform_apply.py`; the lines of the grants
-in `test_project_plan.py`), 2855 tests at the end of the build of stage 6.2a:
+in `test_project_plan.py`), 2855 tests at the end of the build of stage 6.2a; and, for the fence
+between the projects' databases (the five SQL writes as golden commands, each accepted for its
+skill and refused for every other, as a read, by `always_refused` and in every other shape or with
+a name of another project or environment, in `test_refusals.py` and `test_writes.py`; `sql_done`
+in `test_common.py`; `admin_state` and `part=user` in `test_gcp_cloud_sql_admin_setup.py`;
+`grantable` and `leaving` in `test_gcp_cloud_sql_database_describe.py`; the order of the three
+writers' commands, the gate before any SQL write, the roles held back and a user that holds
+something never deleted in `test_gcp_cloud_sql_grants.py`, over the answers of
+`sql_fixtures.py`; the four states of the check's files in `test_go_setup.py` and
+`test_go_setup_remove.py`; the row's states, the order of the run and its carry in
+`test_project_plan.py` and `test_project_apply.py`), 2952 tests at the end of the build of stage
+6.2b:
 
 ```
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .claude-plugin/tests/unit
