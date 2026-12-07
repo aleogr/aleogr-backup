@@ -1,0 +1,35 @@
+# dev is as declared; hom is declared and merged (root tst) and its GCP project does not exist.
+# One confirmed run says it creates the GCP project of hom, then gcp_environment-create
+# environment=hom root=tst makes it in the folder hom inside tst, and the run carries its id
+# through hom's ground: the APIs, the image repository, the CI identity, its push access and the
+# four GCP_HOM_* secrets. No call for hom names dev's project. As for dev, the services wait for
+# a project created in this run, and the last plan reads hom's project by its id, never by a
+# search by labels (the fake refuses one after the creation).
+OUTPUT ^This run creates the GCP project of hom, whose id is permanent\.$
+OUTPUT ^gcp_environment-create: created$
+CALLED ^resource-manager folders list --folder=333333333333 --filter=displayName=hom 
+CALLED ^projects create aleogr-hom-demo-ab12 --folder=555555555555 .*--labels=aleogr-project=demo,aleogr-environment=hom
+COUNT 1 ^projects create 
+AT_MOST 1 ^projects create 
+NOT_CALLED ^projects create aleogr-dev
+NOT_CALLED aleogr-hom-demo-ab12.*aleogr-dev-demo-ab12|aleogr-dev-demo-ab12.*aleogr-hom-demo-ab12
+NOT_CALLED ^(services enable|artifacts repositories (create|set-cleanup-policies|add-iam-policy-binding)|iam (service-accounts|workload-identity-pools)( providers)? (create|create-oidc|add-iam-policy-binding)) .*aleogr-dev-demo-ab12
+ORDER ^projects create >> ^services enable
+ORDER ^services enable >> ^artifacts repositories create
+ORDER ^iam service-accounts create demo-ci >> ^gh secret set
+CALLED ^gh secret set GCP_HOM_PROJECT_ID --repo example-org/demo --body aleogr-hom-demo-ab12$
+COUNT 4 ^gh secret set GCP_HOM_
+NOT_CALLED ^gh secret set GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH) 
+NOT_CALLED ^run deploy
+COUNT 2 ^projects list --filter=labels\.aleogr-project=demo AND labels\.aleogr-environment=hom 
+AT_MOST 2 ^projects list --filter=labels\.aleogr-project=demo AND labels\.aleogr-environment=hom 
+OUTPUT ^\| environment dev \| exists \| none \|$
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| environment hom \| exists \| none \|$
+OUTPUT ^\| ci secrets hom \| as declared \| none \|$
+OUTPUT ^\| services hom \| missing: api, web \| create \|$
+OUTPUT "item": "services hom", "reason": "manual", "how": "the GCP project aleogr-hom-demo-ab12 was created in this run: [^"]*/aleogr:project-plan[^"]*only when that plan shows environment hom as exists"
+OUTPUT_NOT "how": "/aleogr:project-apply confirm=yes"
+OUTPUT "status": "updated"
+OUTPUT_NOT "item": "verify"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)

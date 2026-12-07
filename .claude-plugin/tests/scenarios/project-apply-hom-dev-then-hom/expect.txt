@@ -1,0 +1,22 @@
+# dev and hom are declared and merged, both GCP projects as declared, and no service exists in
+# either. One confirmed run creates dev's services first, then, from a plan made after them, the
+# services of hom, each in its own GCP project with its own accounts; the last plan has nothing
+# to do and the answer gives the addresses of each environment.
+CALLED ^run deploy demo-api .*--service-account=demo-api@aleogr-dev-demo-ab12\.iam\.gserviceaccount\.com .*--project=aleogr-dev-demo-ab12 
+CALLED ^run deploy demo-api .*--service-account=demo-api@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com .*aleogr-environment=hom.* --project=aleogr-hom-demo-ab12 
+CALLED ^run deploy demo-web .*--project=aleogr-hom-demo-ab12 
+COUNT 4 ^run deploy 
+ORDER ^run deploy demo-web .*--project=aleogr-dev-demo-ab12 >> ^iam service-accounts create demo-api --project=aleogr-hom-demo-ab12
+ORDER ^run deploy demo-web .*--project=aleogr-dev-demo-ab12 >> ^run deploy demo-api .*--project=aleogr-hom-demo-ab12
+AT_MOST 4 ^run deploy 
+# No call for hom names dev's project or its accounts.
+NOT_CALLED --project=aleogr-hom-demo-ab12.*aleogr-dev-demo-ab12|aleogr-dev-demo-ab12.*--project=aleogr-hom-demo-ab12
+NOT_CALLED ^run deploy .*aleogr-environment=dev.*aleogr-hom|^run deploy .*aleogr-environment=hom.*aleogr-dev
+NOT_CALLED ^gh secret set|--method|^gh pr create|^git (switch|add|commit|-c credential)|^projects create
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^nothing to do$
+OUTPUT ^In hom:$
+OUTPUT ^api: https://demo-api-223456789012\.us-central1\.run\.app$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]

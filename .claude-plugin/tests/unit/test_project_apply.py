@@ -4036,5 +4036,256 @@ class TestGrantsOfTheDatabase(unittest.TestCase):
                     self.assertGreater(steps.index("u"), steps.index("b"))
 
 
+
+# -- Stage 6.3a: the run over two environments ---------------------------------------
+
+HOM_PID = "aleogr-hom-demo-ab12"
+DECL2 = dict(DECL, environments={"dev": {}, "hom": {}})
+PROJECT_ROWS = ROWS[:7]
+
+
+def env_rows(environment, **changes):
+    """The rows of one environment's view (Plan.of): the project's rows, then its own by
+    today's names, its first row naming it."""
+    out = []
+    for name, st, act in rows(**changes):
+        if name == "environment dev":
+            name = PP.environment_item(environment)
+        out.append((name, st, act))
+    return out
+
+
+class FakePlan2(object):
+    """A plan of a declaration with dev and hom: the whole plan's rows (hom's by
+    PP.row_name, after dev's), its outputs (dev's, and hom's under `environments`), and
+    of(environment), each view a FakePlan."""
+
+    environments = ["dev", "hom"]
+
+    def __init__(self, dev=None, hom=None, decl=None, dev_out=None, hom_out=None, **whole):
+        decl = decl or DECL2
+        base = {"repositoryEnvironments": ["dev", "hom"]}
+        self.views = {
+            "dev": FakePlan(rows=dev or env_rows("dev"), decl=decl,
+                            **dict(base, **(dev_out or {}))),
+            "hom": FakePlan(rows=hom or env_rows("hom"), decl=decl, **dict(
+                base, environment={"name": "hom", "projectId": HOM_PID},
+                urls={"web": "https://demo-web-hom.run.app"},
+                database={"name": "demo_hom", "instanceState": "running", "start": False,
+                          "components": ["web"]}, **(hom_out or {})))}
+        dev_view, hom_view = self.views["dev"], self.views["hom"]
+        self.reads = dev_view.reads
+        self.items = list(dev_view.items) + [
+            (PP.row_name(n, "hom"), st, act) for n, st, act in hom_view.items[7:]]
+        self.pending = list(dev_view.pending) + [
+            dict(i, item=PP.pending_name(i["item"], "hom")) for i in hom_view.pending]
+        o = dict(dev_view.outputs)
+        o["environments"] = {"hom": dict(hom_view.outputs)}
+        o.update(whole)
+        o["items"] = [{"item": i, "state": s, "action": a} for i, s, a in self.items]
+        self.outputs = o
+
+    @property
+    def failure(self):
+        return self.reads.failure
+
+    def of(self, environment):
+        return self.views[environment]
+
+
+def deploy_envs(h):
+    return [(c[1]["environment"], c[1]["projectId"]) for c in h.called("gcp_deploy-setup")]
+
+
+class TestMayEnterNext(unittest.TestCase):
+    """The rule that lets hom start in the run that made dev: one method, three
+    conditions, each holding it alone."""
+
+    def apply(self, **carry):
+        c = skill.new_carry()
+        c.update(carry)
+        return skill.Apply({"confirm": "yes"}, FakeCtx(), c)
+
+    def test_a_fresh_carry_may_enter_the_next_environment(self):
+        self.assertTrue(self.apply().may_enter_next())
+
+    def test_each_condition_holds_it_alone(self):
+        removal = skill.new_removal({"web": ["service"]}, None, False)
+        for carry in ({"project": {"id": PID, "how": "created"}},
+                      {"project": {"id": PID, "how": "found"}},
+                      {"apisEnabled": True},
+                      {"removal": removal}):
+            self.assertFalse(self.apply(**carry).may_enter_next(), carry)
+
+    def test_a_removal_ended_does_not_hold_it(self):
+        removal = skill.new_removal({"web": ["service"]}, None, False)
+        removal["done"] = list(skill.phases_of(removal))
+        self.assertFalse(skill.removal_open(removal))
+        self.assertTrue(self.apply(removal=removal).may_enter_next())
+
+
+class TestTheCarryByEnvironment(unittest.TestCase):
+    def test_a_new_carry_names_dev(self):
+        self.assertEqual(skill.new_carry()["environment"], "dev")
+
+    def test_the_accessors_answer_their_empty_value_outside_the_carry_s_environment(self):
+        c = skill.new_carry()
+        removal = skill.new_removal({"web": ["service"]}, None, False)
+        c.update(project={"id": PID, "how": "created"}, apisEnabled=True, removal=removal)
+        a = skill.Apply({"confirm": "yes"}, FakeCtx(), c)
+        self.assertEqual((a.project, a.apis_enabled, a.removal),
+                         ({"id": PID, "how": "created"}, True, removal))
+        a.env = "hom"
+        self.assertEqual((a.project, a.apis_enabled, a.removal), (None, False, None))
+        # The carry itself is untouched: only entering hom clears it.
+        self.assertEqual(c["project"], {"id": PID, "how": "created"})
+
+    def test_entering_another_environment_clears_its_fields_only(self):
+        c = skill.new_carry()
+        c.update(made=["gcp_deploy-setup: created"], changed=True,
+                 apisTries=3, apisPolled=True)
+        a = skill.Apply({"confirm": "yes"}, FakeCtx(), c)
+        a.enter("hom")
+        self.assertEqual(c["environment"], "hom")
+        self.assertEqual((c["apisTries"], c["apisPolled"]), (0, False))
+        self.assertEqual((c["made"], c["changed"]), (["gcp_deploy-setup: created"], True))
+        self.assertEqual(skill._valid_carry(c), c)
+
+    def test_a_carry_written_before_this_stage_is_dev_s(self):
+        old = skill.new_carry()
+        del old["environment"]
+        old["project"] = {"id": PID, "how": "created"}
+        valid = skill._valid_carry(old)
+        self.assertEqual(valid["environment"], "dev")
+        self.assertEqual(valid["project"], {"id": PID, "how": "created"})
+
+    def test_an_environment_not_declared_or_unknown_is_refused(self):
+        for environment, declared in (("prd", None), ("hom", ["dev"]), ("", None), (None, None),
+                                      (1, None), (["hom"], None)):
+            c = dict(skill.new_carry(), environment=environment)
+            self.assertIsNone(skill._valid_carry(c, declared), environment)
+        c = dict(skill.new_carry(), environment="hom")
+        self.assertEqual(skill._valid_carry(c, ["dev", "hom"]), c)
+
+    def test_a_project_of_another_environment_is_refused(self):
+        c = dict(skill.new_carry(), environment="hom",
+                 project={"id": PID, "how": "created"})
+        self.assertIsNone(skill._valid_carry(c, ["dev", "hom"]))
+        c["project"] = {"id": HOM_PID, "how": "created"}
+        self.assertEqual(skill._valid_carry(c, ["dev", "hom"]), c)
+        c = dict(skill.new_carry(), project={"id": HOM_PID, "how": "found"})
+        self.assertIsNone(skill._valid_carry(c))
+
+    def test_the_declared_environments_of_the_file(self):
+        self.assertEqual(skill.declared_environments(DECL2), ["dev", "hom"])
+        self.assertEqual(skill.declared_environments(DECL), ["dev"])
+        self.assertEqual(skill.declared_environments(dict(DECL, environments={})),
+                         [PP.TAKEN_OUT])
+        self.assertIsNone(skill.declared_environments(None))
+
+
+class TestTwoEnvironments(unittest.TestCase):
+    MISSING = ("missing: web", "create")
+
+    def test_dev_is_made_before_hom_each_in_its_own_project(self):
+        first = FakePlan2(dev=env_rows("dev", services=self.MISSING),
+                          hom=env_rows("hom", services=self.MISSING))
+        again = FakePlan2(hom=env_rows("hom", services=self.MISSING))
+        h = Harness([first, again, FakePlan2()],
+                    {"gcp_deploy-setup": res("created")}).run()
+        self.assertEqual(deploy_envs(h), [("dev", PID), ("hom", HOM_PID)])
+        self.assertEqual(h.carry["environment"], "hom")
+        self.assertEqual(h.block["status"], "updated")
+        # Three plans: the first, hom's own after dev changed the cloud, the last.
+        self.assertEqual(len(h.plan_calls), 3)
+
+    def test_hom_alone_leaves_dev_untouched(self):
+        first = FakePlan2(hom=env_rows("hom", services=self.MISSING))
+        h = Harness([first, FakePlan2()], {"gcp_deploy-setup": res("created")}).run()
+        self.assertEqual(deploy_envs(h), [("hom", HOM_PID)])
+        self.assertEqual(len(h.plan_calls), 2)  # no plan of hom: dev changed nothing
+
+    def test_a_stop_in_dev_holds_hom(self):
+        first = FakePlan2(dev=env_rows("dev", services=self.MISSING),
+                          hom=env_rows("hom", services=self.MISSING))
+        h = Harness([first, first], {"gcp_deploy-setup": res("failed", answer=["No."])}).run()
+        self.assertEqual(deploy_envs(h), [("dev", PID)])
+        self.assertEqual(h.carry["environment"], "dev")
+
+    def test_apis_enabled_in_dev_hold_hom_in_a_later_command(self):
+        # A later command of a run whose dev enabled APIs: dev has nothing left by its
+        # plan, but the carry still waits for its APIs: hom is not entered.
+        c = dict(skill.new_carry(), apisEnabled=True, changed=True)
+        first = FakePlan2(hom=env_rows("hom", services=self.MISSING))
+        h = Harness([first, first], {"gcp_deploy-setup": res("created")}, carry=c,
+                    ctx=FakeCtx(step=False)).run()
+        self.assertEqual(h.called("gcp_deploy-setup"), [])
+        self.assertEqual(h.carry["environment"], "dev")
+
+    def test_a_carry_of_hom_goes_on_in_hom_and_passes_dev_over(self):
+        c = dict(skill.new_carry(), environment="hom", changed=True)
+        first = FakePlan2(hom=env_rows("hom", services=self.MISSING))
+        h = Harness([first, FakePlan2()], {"gcp_deploy-setup": res("created")}, carry=c).run()
+        self.assertEqual(deploy_envs(h), [("hom", HOM_PID)])
+        self.assertEqual(h.carry["environment"], "hom")
+
+    def test_a_project_of_dev_given_for_hom_is_never_taken(self):
+        first = FakePlan2(hom=env_rows("hom", environment_dev=("missing", "create")))
+        h = Harness([first], {"gcp_environment-create": res("unchanged", projectId=PID)}).run()
+        self.assertEqual(names(h), ["gcp_environment-create"])
+        self.assertEqual(h.called("gcp_environment-create")[0][1]["environment"], "hom")
+        self.assertIsNone(h.carry["project"])
+        sentence = skill.OTHER_ENVIRONMENT_PROJECT % (PID, "hom")
+        self.assertIn(sentence, h.lines)
+        self.assertEqual(h.block["pending"], [skill.item("environment hom", sentence[:-1])])
+        self.assertEqual(h.block["status"], "failed")
+
+    def test_the_secrets_of_hom_by_their_own_names(self):
+        first = FakePlan2(hom=env_rows("hom", ci_secrets=("missing: GCP_HOM_PROJECT_ID", "set")),
+                          hom_out={"ciVariables": {"GCP_WIF_PROVIDER": "projects/2/p"}})
+        h = Harness([first, FakePlan2()], {"github_variables-set": res("updated")}).run()
+        calls = h.called("github_variables-set")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1]["variables"], ",".join((
+            "GCP_HOM_PROJECT_ID=" + HOM_PID, "GCP_HOM_WIF_PROVIDER=projects/2/p",
+            "GCP_HOM_CI_ACCOUNT=demo-ci@%s.iam.gserviceaccount.com" % HOM_PID,
+            "GCP_HOM_IMAGE_PATH=us-central1-docker.pkg.dev/%s/demo" % HOM_PID)))
+
+
+PUBLIC_DECL2 = dict(DECL2, components=[dict(DECL["components"][0], public=True)])
+
+
+class TestAConfirmationOfTheUnion(unittest.TestCase):
+    """confirmPublic is compared with what the whole plan opens: the union of both
+    environments', each named once."""
+
+    def plan(self):
+        public = [{"component": "web", "state": "open", "addresses": [PP.OWN_ADDRESS]}]
+        closed = [{"component": "web", "state": "closed", "addresses": [PP.OWN_ADDRESS]}]
+        return FakePlan2(decl=PUBLIC_DECL2,
+                         hom=env_rows("hom", services=("differs: web", "update")),
+                         dev_out={"opens": [], "repositoryPublic": ["web"], "public": public},
+                         hom_out={"opens": ["web"], "repositoryPublic": ["web"],
+                                  "public": closed},
+                         opens=["web"])
+
+    def test_the_union_is_accepted_and_opens_hom_only(self):
+        after = FakePlan2(decl=PUBLIC_DECL2, dev_out={"opens": [], "repositoryPublic": ["web"]},
+                          hom_out={"opens": [], "repositoryPublic": ["web"]}, opens=[])
+        h = Harness([self.plan(), after], {"gcp_deploy-setup": res("updated", opened=["web"])},
+                    args={"confirmPublic": "web"}).run()
+        self.assertNotIn(skill.CONFIRM_PUBLIC_NOT_EXACT % ("web", "web"), h.lines)
+        opened = [c[1] for c in h.called("gcp_deploy-setup") if "confirmPublic" in c[1]]
+        self.assertEqual([(a["environment"], a["projectId"]) for a in opened],
+                         [("hom", HOM_PID)])
+        self.assertEqual(h.block["status"], "updated")
+
+    def test_more_than_the_union_is_refused(self):
+        h = Harness([self.plan()], {}, args={"confirmPublic": "api,web"}).run()
+        self.assertEqual(h.calls, [])
+        self.assertEqual(h.block["status"], "failed")
+        self.assertIn(skill.CONFIRM_PUBLIC_NOT_EXACT % ("api,web", "web"), h.lines)
+
+
 if __name__ == "__main__":
     unittest.main()

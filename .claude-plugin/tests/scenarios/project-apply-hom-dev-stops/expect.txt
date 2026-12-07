@@ -1,0 +1,10 @@
+# As dev-then-hom, but the service api of dev is never made (its deploy is refused and the read
+# after it does not find it). The run stops in dev: nothing is created, deployed or granted in
+# hom, and the answer says the services were not all made, with no item of hom.
+CALLED ^run deploy demo-api .*--project=aleogr-dev-demo-ab12 
+NOT_CALLED ^(iam service-accounts create|run deploy|run services add-iam-policy-binding|iap web add-iam-policy-binding|iam service-accounts add-iam-policy-binding) .*aleogr-hom-demo-ab12
+NOT_CALLED ^gh secret set|--method|^gh pr create|^git (switch|add|commit|-c credential)|^projects create
+OUTPUT "item": "services", "reason": "manual", "how": "the services were not all made as declared
+OUTPUT_NOT "item": "[^"]* hom", "reason"
+OUTPUT_NOT ^In hom:$
+OUTPUT_NOT PERMISSION_DENIED

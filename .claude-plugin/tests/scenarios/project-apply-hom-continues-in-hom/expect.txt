@@ -1,0 +1,24 @@
+# As project-apply-hom-dev-then-hom, run as the shell runs it with a step limit of one second:
+# every command makes one step. The first makes dev's services; the second, from its own plan,
+# finds dev with nothing to do and makes hom's, its carry then naming hom; the third goes on in
+# hom and makes the last plan. Nothing is made twice, the third reads dev by dev's own project
+# (never by the carried project of hom), and the final answer is the one-command run's.
+COMMANDS 3
+COUNT 3 ^gh --version
+AT_MOST 3 ^gh --version
+AT_MOST 1 ^run deploy demo-api .*--project=aleogr-dev-demo-ab12 
+AT_MOST 1 ^run deploy demo-web .*--project=aleogr-dev-demo-ab12 
+AT_MOST 1 ^run deploy demo-api .*--project=aleogr-hom-demo-ab12 
+AT_MOST 1 ^run deploy demo-web .*--project=aleogr-hom-demo-ab12 
+CALLED ^run deploy demo-web .*--project=aleogr-hom-demo-ab12 
+ORDER ^run deploy demo-web .*--project=aleogr-dev-demo-ab12 >> ^run deploy demo-api .*--project=aleogr-hom-demo-ab12
+NOT_CALLED ^projects describe aleogr-hom-demo-ab12 .*labels\.aleogr-environment=dev|--project=aleogr-hom-demo-ab12.*aleogr-dev-demo-ab12|aleogr-dev-demo-ab12.*--project=aleogr-hom-demo-ab12
+NOT_CALLED ^gh secret set|--method|^gh pr create|^git (switch|add|commit|-c credential)|^projects create
+OUTPUT ^gcp_deploy-setup: created$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^nothing to do$
+OUTPUT ^In hom:$
+OUTPUT "status": "updated"
+OUTPUT_NOT ^next:
+OUTPUT_NOT "status": "continue"
+OUTPUT_NOT could not be recalled

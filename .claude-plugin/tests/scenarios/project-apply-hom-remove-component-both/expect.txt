@@ -1,0 +1,25 @@
+# As project-apply-remove-component-typed, in a project with dev and hom: the component old left
+# the merged declaration and its service and account are still in both GCP projects, exactly the
+# tooling's. One confirmRemove=old, which names the union of what both remove, removes dev's
+# pieces first, then hom's, each in its own GCP project; the closing plan finds neither.
+CALLED ^run services delete demo-old --region=us-central1 --project=aleogr-dev-demo-ab12 --quiet$
+CALLED ^iam service-accounts delete demo-old@aleogr-dev-demo-ab12\.iam\.gserviceaccount\.com --project=aleogr-dev-demo-ab12 --quiet$
+CALLED ^run services delete demo-old --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+CALLED ^iam service-accounts delete demo-old@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com --project=aleogr-hom-demo-ab12 --quiet$
+COUNT 2 ^run services delete
+AT_MOST 2 ^run services delete
+COUNT 2 ^iam service-accounts delete
+AT_MOST 2 ^iam service-accounts delete
+ORDER ^iam service-accounts delete demo-old@aleogr-dev >> ^run services delete demo-old .*--project=aleogr-hom-demo-ab12
+NOT_CALLED aleogr-hom-demo-ab12.*aleogr-dev-demo-ab12|aleogr-dev-demo-ab12.*aleogr-hom-demo-ab12
+NOT_CALLED ^run services delete demo-(api|web)|service-accounts delete demo-(api|web|ci)
+NOT_CALLED ^(run deploy|run services update|beta run domain-mappings (create|delete)|curl)|add-iam-policy-binding|set-iam-policy
+NOT_CALLED ^gh (secret|variable) (set|delete)|^gh pr create|^git (switch|add|commit|push)
+OUTPUT ^gcp_deploy-remove: removed$
+OUTPUT ^The component old was removed: the service demo-old and its account\.$
+OUTPUT ^nothing to do$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT Nothing was removed|This plan removes
+OUTPUT_NOT demo-old@|gserviceaccount
+RESULT_NOT aleogr-shared-ab12

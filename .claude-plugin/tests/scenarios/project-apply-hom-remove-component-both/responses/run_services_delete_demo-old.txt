@@ -1,0 +1,2 @@
+Deleting [demo-old]...done.
+Deleted service [demo-old].
