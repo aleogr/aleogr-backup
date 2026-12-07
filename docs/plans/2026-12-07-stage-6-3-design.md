@@ -1,6 +1,6 @@
 # Stage 6, item 3: the environment `hom`: design
 
-Status: written on 2026-12-07 for the owner's approval; nothing is planned or built before it. Item 3 of stage 6 ([DESIGN.md](../DESIGN.md) section 17), split in three by this design, each with its own plan, pull request and real run:
+Status: approved by the owner on 2026-12-07; the proofs by hand and the plan of 6.3a come next. Item 3 of stage 6 ([DESIGN.md](../DESIGN.md) section 17), split in three by this design, each with its own plan, pull request and real run:
 
 | Part | What it brings | If it goes wrong |
 |---|---|---|
