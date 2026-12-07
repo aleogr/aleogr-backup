@@ -13,7 +13,16 @@ administrator, only when the instance runs and the database exists, and their ju
 (`judge`). Nothing a command printed is ever in a line or in the block: a grantee's or an
 owner's name, which comes from the rows of a read that worked, is only ever printed in a
 line, only when it is a plain name (`_shown`: a person's address or a name that is prose
-is `a role this tooling does not name`), and never used to build a command."""
+is `a role this tooling does not name`), and never used to build a command.
+
+Stage 6.2b added the column `grantable` to both reads (a row without it is `unreadable`)
+and the kind `leaving`: the user of a component of the same project that is not among
+`accounts` (one leaving the database), whose grants are the removal's to take back. A
+user of `accounts`, or a `leaving` one, that may pass a privilege on is an `other`.
+
+`judge` is the one judgement of the rows: the writing skills of this plugin call it as it
+is here, loading this module from its file as gcp_cloud_sql_database_remove loads its
+sibling (`_sibling("gcp_cloud_sql_database_describe").judge(...)`), never a copy."""
 
 import json
 import re
@@ -59,8 +68,10 @@ _DB_USER_HOLDS = frozenset(("CONNECT", "TEMPORARY"))
 _SCHEMA_CLOUD_SQL_HOLDS = frozenset(("CREATE", "USAGE"))
 _SCHEMA_PUBLIC_HOLDS = frozenset(("USAGE",))
 _SCHEMA_USER_HOLDS = frozenset(("CREATE",))
-_DATABASES_COLUMNS = ("database", "owner", "grantee", "privilege", "admin")
-_SCHEMA_COLUMNS = ("schema", "owner", "grantee", "privilege")
+_DATABASES_COLUMNS = ("database", "owner", "grantee", "privilege", "grantable", "admin")
+_SCHEMA_COLUMNS = ("schema", "owner", "grantee", "privilege", "grantable")
+# A user of the project's own: `<project>-<component>@<project id>.iam` (see judge).
+_USER = re.compile(r"([a-z0-9-]+)@([a-z][a-z0-9-]{4,28}[a-z0-9])\.iam")
 # The whys that mean the administrator is not ready; any other is the instance's.
 _ADMIN_WHYS = ("administrator", "data api", "user")
 
@@ -72,6 +83,12 @@ LACKS_SCHEMA = "CREATE on the schema public"
 GRANTS_DB_OTHER = "On the database %s, %s holds %s, which this tooling does not give."
 GRANTS_SCHEMA_OTHER = ("On the schema public of %s, %s holds %s, which this tooling does "
                        "not give.")
+GRANTS_DB_PASS_ON = ("On the database %s, %s may pass on %s, which this tooling does not "
+                     "give.")
+GRANTS_SCHEMA_PASS_ON = ("On the schema public of %s, %s may pass on %s, which this tooling "
+                         "does not give.")
+GRANTS_LEAVING = ("%s is not declared with the database and its user still holds grants on "
+                  "%s: they are taken back when it is removed.")
 GRANTS_DB_OWNER = "The database %s is owned by %s, not by " + DB_OWNER + "."
 GRANTS_SCHEMA_OWNER = "The schema public of %s is owned by %s, not by " + SCHEMA_OWNER + "."
 GRANTS_NOBODY = "Nobody holds any privilege on the database %s, not even its owner."
@@ -190,36 +207,97 @@ def _well_formed(rows, columns):
 
 
 def _by_grantee(rows):
-    """{grantee: set of privileges}, and the grantees in the order of the rows."""
+    """({grantee: set of privileges}, {grantee: set of the privileges it may pass on}, the
+    grantees in the order of the rows). Only `false` is a privilege it may not pass on:
+    any other value of `grantable` is taken as one it may, so a value never seen cannot
+    make a row read as this tooling makes it."""
     held = {}
+    passes = {}
     order = []
     for row in rows:
         if row["grantee"] not in held:
             held[row["grantee"]] = set()
+            passes[row["grantee"]] = set()
             order.append(row["grantee"])
         held[row["grantee"]].add(row["privilege"])
-    return held, order
+        if row["grantable"] != "false":
+            passes[row["grantee"]].add(row["privilege"])
+    return held, passes, order
 
 
 def _privileges(names):
     return ", ".join(_printable(n) for n in sorted(names))
 
 
-def judge(database, accounts, database_rows, schema_rows):
+def _project_of(database):
+    """The project of the database `<project>_<environment>` (a project's name has no `_`:
+    its `-` are written `_`)."""
+    return database.rsplit("_", 1)[0].replace("_", "-")
+
+
+def _project_id_of(names):
+    """The one project id of the users `names` (`<id>@<project id>.iam`), or None when
+    there is none or more than one."""
+    ids = set(n.split("@", 1)[1][:-len(".iam")] for n in names if "@" in n)
+    return ids.pop() if len(ids) == 1 else None
+
+
+def _leaving_component(grantee, project, project_id, names):
+    """The component whose user `grantee` is when it is `leaving`: a user
+    `<project>-<component>@<project id>.iam` of the project id of the accounts, that is not
+    the user of one of them; else None. A user of a project whose name only begins the same
+    (`pilot-x-web@…` beside `pilot`) is in another project id: not leaving."""
+    if project_id is None or grantee in names:
+        return None
+    m = _USER.fullmatch(grantee)
+    if m is None or m.group(2) != project_id or not m.group(1).startswith(project + "-"):
+        return None
+    component = m.group(1)[len(project) + 1:]
+    return component if common.component_name_ok(component) else None
+
+
+def judge(database, accounts, database_rows, schema_rows, project_id=None):
     """(grants, per account, lines) of the two reads' rows, by the table of the plan.
 
-    `database_rows` are the first read's (every database of the instance: the others'
-    are left out), `schema_rows` the second's. `per account` is one
-    {"connect", "temporary", "create"} per entry of `accounts`, in order. A row that is
-    neither Cloud SQL's, nor PUBLIC's on the database, nor a grant of this tooling to
-    the user of an account, is an `other`: said in a line and counted, never changed."""
+    `database` is `<project>_<environment>`; `accounts` the addresses of the service
+    accounts whose users are declared with it (`<id>@<project id>.iam.gserviceaccount.com`,
+    may be empty); `database_rows` the first read's rows (every database of the instance:
+    the others' are left out), `schema_rows` the second's (the schema `public` of
+    `database`), each a dict of text as common.sql_answer gives them, with the columns of
+    _DATABASES_COLUMNS and _SCHEMA_COLUMNS. `project_id` is the project id of the
+    project's users; None takes the one of `accounts` (none when they are of several or
+    there is none: then nobody is `leaving`).
+
+    Returns:
+    - grants: {"read": True, "why": None, "open": bool (PUBLIC holds anything on the
+      database), "others": int (the count of `other` lines), "leaving": [component, ...]
+      (in the order of the rows, each once)};
+    - per account: one {"connect", "temporary", "create"} of bools per entry of
+      `accounts`, in order;
+    - lines: the open line, then each account's lack, then the `other` lines, then the
+      `leaving` lines; or the one line of a database as this tooling makes it.
+
+    A row that is neither Cloud SQL's, nor PUBLIC's on the database, nor a grant of this
+    tooling to the user of an account, nor one of a `leaving` user, is an `other`: said in a
+    line and counted, never changed. So is a privilege the user of an account, or a
+    `leaving` user, may pass on (`grantable`); it is not judged for any other grantee."""
     names = [user_name(a) for a in accounts]
+    project = _project_of(database)
+    if project_id is None:
+        project_id = _project_id_of(names)
     lines = []
     others = []
+    leaving = []
+
+    def leaving_of(grantee):
+        component = _leaving_component(grantee, project, project_id, names)
+        if component is not None and component not in leaving:
+            leaving.append(component)
+        return component
 
     # The database.
     rows = [r for r in database_rows if r["database"] == database]
-    held, order = _by_grantee(rows)
+    held, passes, order = _by_grantee(rows)
     db_owner = rows[0]["owner"] if rows else None
     if not rows:
         others.append(GRANTS_NOBODY % database)
@@ -231,7 +309,10 @@ def judge(database, accounts, database_rows, schema_rows):
     for grantee in order:
         if grantee == PUBLIC:
             continue
-        if grantee in names:
+        component = leaving_of(grantee)
+        if component is not None:
+            extra = set()
+        elif grantee in names:
             extra = held[grantee] - _DB_USER_HOLDS
         elif grantee == db_owner:
             extra = held[grantee] - _DB_OWNER_HOLDS
@@ -239,15 +320,21 @@ def judge(database, accounts, database_rows, schema_rows):
             extra = held[grantee]
         if extra:
             others.append(GRANTS_DB_OTHER % (database, _shown(grantee), _privileges(extra)))
+        if (component is not None or grantee in names) and passes[grantee]:
+            others.append(GRANTS_DB_PASS_ON % (database, _shown(grantee),
+                                               _privileges(passes[grantee])))
 
     # Its schema `public`.
-    schema_held, schema_order = _by_grantee(schema_rows)
+    schema_held, schema_passes, schema_order = _by_grantee(schema_rows)
     schema_owner = schema_rows[0]["owner"] if schema_rows else None
     if schema_rows and schema_owner != SCHEMA_OWNER:
         others.append(GRANTS_SCHEMA_OWNER % (database, _shown(schema_owner)))
     for grantee in schema_order:
+        component = None if grantee == PUBLIC else leaving_of(grantee)
         if grantee == PUBLIC:
             extra = schema_held[grantee] - _SCHEMA_PUBLIC_HOLDS
+        elif component is not None:
+            extra = set()
         elif grantee in names:
             extra = schema_held[grantee] - _SCHEMA_USER_HOLDS
         elif grantee in (schema_owner, DB_OWNER):
@@ -257,6 +344,9 @@ def judge(database, accounts, database_rows, schema_rows):
         if extra:
             others.append(GRANTS_SCHEMA_OTHER % (database, _shown(grantee),
                                                  _privileges(extra)))
+        if (component is not None or grantee in names) and schema_passes[grantee]:
+            others.append(GRANTS_SCHEMA_PASS_ON % (database, _shown(grantee),
+                                                   _privileges(schema_passes[grantee])))
 
     # The accounts.
     per_account = []
@@ -279,14 +369,16 @@ def judge(database, accounts, database_rows, schema_rows):
             lacking.append(GRANTS_LACKS % (n, parts[0]))
     lines.extend(lacking)
     lines.extend(others)
+    lines.extend(GRANTS_LEAVING % (component, database) for component in leaving)
     if not lines:
         lines.append(GRANTS_AS_MADE % database)
-    grants = {"read": True, "why": None, "open": is_open, "others": len(others)}
+    grants = {"read": True, "why": None, "open": is_open, "others": len(others),
+              "leaving": leaving}
     return grants, per_account, lines
 
 
 def _not_read(database, why):
-    grants = {"read": False, "why": why, "open": None, "others": None}
+    grants = {"read": False, "why": why, "open": None, "others": None, "leaving": None}
     line = (GRANTS_NO_ADMIN if why in _ADMIN_WHYS else GRANTS_NO_ANSWER) % database
     return grants, line
 

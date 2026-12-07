@@ -3,7 +3,7 @@
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
 COUNT 2 ^sql instances execute-sql
-OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 2 ?\}
+OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 2, "leaving": \[\] ?\}
 OUTPUT On the database demo_dev, other-web@aleogr-dev-other-cd34\.iam holds CONNECT, which this tooling does not give\.
 OUTPUT On the schema public of demo_dev, reporting holds USAGE, which this tooling does not give\.
 OUTPUT "account": 1, .*"grants": \{ ?"connect": true, "temporary": true, "create": true ?\}
