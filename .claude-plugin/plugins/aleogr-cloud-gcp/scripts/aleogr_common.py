@@ -2570,6 +2570,22 @@ def _package_remove_check(args):
 # through github_variables-set kind=secrets): the only ones github_variables-remove
 # names, reads as its own or deletes.
 CI_SECRET_NAMES = ("GCP_PROJECT_ID", "GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH")
+# The four of hom (stage 6.3a): their own names, so that dev's keep theirs. Until 6.3c
+# they are set only: a delete accepts CI_SECRET_NAMES alone.
+_CI_SECRET_NAMES_HOM = ("GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
+                        "GCP_HOM_IMAGE_PATH")
+
+
+def ci_secret_names(environment):
+    """The four Actions secrets the tooling sets for `environment`, in order: dev's are
+    CI_SECRET_NAMES, hom's the same words after GCP_HOM_. ValueError for any other."""
+    if environment == "dev":
+        return CI_SECRET_NAMES
+    if environment == "hom":
+        return _CI_SECRET_NAMES_HOM
+    raise ValueError("no CI secrets for the environment %r" % (environment,))
+
+
 _SECRET_PATH = "repos/" + _OWNER_RE + "/" + _NAME_RE + "/actions/secrets/"
 
 
