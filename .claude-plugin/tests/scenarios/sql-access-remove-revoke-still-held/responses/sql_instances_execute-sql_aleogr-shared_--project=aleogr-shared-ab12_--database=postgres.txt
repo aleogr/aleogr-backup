@@ -1,0 +1,263 @@
+{
+  "messages": [
+    {
+      "message": "Execution complete. 1 result set(s) returned.",
+      "severity": "INFO"
+    }
+  ],
+  "metadata": {
+    "sqlStatementExecutionTime": "0.004s"
+  },
+  "results": [
+    {
+      "columns": [
+        {
+          "name": "database",
+          "type": "name"
+        },
+        {
+          "name": "owner",
+          "type": "name"
+        },
+        {
+          "name": "grantee",
+          "type": "name"
+        },
+        {
+          "name": "privilege",
+          "type": "name"
+        },
+        {
+          "name": "grantable",
+          "type": "bool"
+        },
+        {
+          "name": "admin",
+          "type": "bool"
+        }
+      ],
+      "rows": [
+        {
+          "values": [
+            {
+              "value": "postgres"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "PUBLIC"
+            },
+            {
+              "value": "CONNECT"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "postgres"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "PUBLIC"
+            },
+            {
+              "value": "TEMPORARY"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "postgres"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "CONNECT"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "postgres"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "CREATE"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "postgres"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "TEMPORARY"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "demo_dev"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "CONNECT"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "demo_dev"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "CREATE"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "demo_dev"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "TEMPORARY"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "demo_dev"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "demo-old@aleogr-dev-demo-ab12.iam"
+            },
+            {
+              "value": "CONNECT"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "values": [
+            {
+              "value": "demo_dev"
+            },
+            {
+              "value": "cloudsqlsuperuser"
+            },
+            {
+              "value": "demo-old@aleogr-dev-demo-ab12.iam"
+            },
+            {
+              "value": "TEMPORARY"
+            },
+            {
+              "value": "false"
+            },
+            {
+              "value": "true"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

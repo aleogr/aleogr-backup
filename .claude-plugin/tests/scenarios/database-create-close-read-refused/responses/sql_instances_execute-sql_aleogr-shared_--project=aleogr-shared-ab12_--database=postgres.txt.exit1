@@ -1,0 +1,1 @@
+ERROR: (gcloud.sql.instances.execute-sql) HTTPError 400: Invalid request: The instance doesn't allow using ExecuteSql to access this instance. This command is authenticated as runner@example.com.

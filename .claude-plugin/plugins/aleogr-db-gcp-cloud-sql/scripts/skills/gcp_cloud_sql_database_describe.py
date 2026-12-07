@@ -22,7 +22,11 @@ user of `accounts`, or a `leaving` one, that may pass a privilege on is an `othe
 
 `judge` is the one judgement of the rows: the writing skills of this plugin call it as it
 is here, loading this module from its file as gcp_cloud_sql_database_remove loads its
-sibling (`_sibling("gcp_cloud_sql_database_describe").judge(...)`), never a copy."""
+sibling (`_sibling("gcp_cloud_sql_database_describe").judge(...)`), never a copy. So are,
+beside it, the two reads themselves (`read_rows`), what one user holds by the same rules
+(`user_grants`: whether gcp-cloud-sql_access-grant has anything to give or must stop,
+whether gcp-cloud-sql_access-remove has anything to take back), and 6.2a's line of the
+grants not read (`not_read_line`)."""
 
 import json
 import re
@@ -377,31 +381,77 @@ def judge(database, accounts, database_rows, schema_rows, project_id=None):
     return grants, per_account, lines
 
 
+def user_grants(database, user, database_rows, schema_rows):
+    """What the database user `user` (`<id>@<project id>.iam`) holds on `database` and on
+    its schema `public`, by the same rows and rules as judge, for the writing skills of
+    this plugin (stage 6.2b): {"connect", "temporary", "create": bools (the three
+    privileges this tooling gives it), "database": bool (it holds anything on the
+    database), "schema": bool (anything on the schema), "other": bool (it holds there a
+    privilege this tooling does not give, or may pass one on: judge's `other` lines for
+    the user of an account)}. `database_rows` are the first read's (every database:
+    the others' are left out), `schema_rows` the second's, or None when it was not
+    made (the database does not exist)."""
+    rows = [r for r in database_rows if r["database"] == database]
+    held, passes, _ = _by_grantee(rows)
+    schema_held, schema_passes, _ = _by_grantee(
+        [r for r in schema_rows or [] if r["schema"] == "public"])
+    on_db = held.get(user, set())
+    on_schema = schema_held.get(user, set())
+    other = bool(on_db - _DB_USER_HOLDS or on_schema - _SCHEMA_USER_HOLDS
+                 or passes.get(user) or schema_passes.get(user))
+    return {"connect": "CONNECT" in on_db, "temporary": "TEMPORARY" in on_db,
+            "create": "CREATE" in on_schema, "database": bool(on_db),
+            "schema": bool(on_schema), "other": other}
+
+
+def database_listed(database, database_rows):
+    """Whether the first read has rows of `database`: a database that exists always has
+    some (its owner's, PostgreSQL's defaults filled in); none is a database absent."""
+    return any(r["database"] == database for r in database_rows)
+
+
+def not_read_line(database, why):
+    """6.2a's line of the grants not read, by sql_answer's `why`."""
+    return (GRANTS_NO_ADMIN if why in _ADMIN_WHYS else GRANTS_NO_ANSWER) % database
+
+
 def _not_read(database, why):
     grants = {"read": False, "why": why, "open": None, "others": None, "leaving": None}
-    line = (GRANTS_NO_ADMIN if why in _ADMIN_WHYS else GRANTS_NO_ANSWER) % database
-    return grants, line
+    return grants, not_read_line(database, why)
 
 
-def _read_grants(ctx, shared, instance, database, accounts):
-    """The two reads and their judgement: (grants, per account or None, lines). The
-    second read is made only when the first answered. Neither failing fails the skill."""
+def read_rows(ctx, shared, instance, database, schema=True, listed_only=True):
+    """The two reads, as the administrator: (database rows, schema rows, why). The first
+    read's rows are every database's; the second read's, of the schema `public` of
+    `database`, only when `schema` and, with `listed_only`, the first read has rows of
+    `database` (else None: the writing skills read no schema of a database absent). `why` is sql_answer's word for the first read that did not answer, a row
+    without the columns of the read is `unreadable`; then no rows are given. One copy
+    of the reads, for this skill and for the writing skills of this plugin."""
     rows, why = common.sql_answer(ctx.read(common.sql_read_command(
         shared, instance, common.SQL_SYSTEM_DATABASE, common.SQL_READ_DATABASES)))
     if why is None and not _well_formed(rows, _DATABASES_COLUMNS):
         why = "unreadable"
     if why is not None:
-        grants, line = _not_read(database, why)
-        return grants, None, [line]
+        return None, None, why
+    if not schema or (listed_only and not database_listed(database, rows)):
+        return rows, None, None
     schema_rows, why = common.sql_answer(ctx.read(common.sql_read_command(
         shared, instance, database, common.SQL_READ_SCHEMA)))
     if why is None and not _well_formed(schema_rows, _SCHEMA_COLUMNS):
         why = "unreadable"
     if why is not None:
+        return None, None, why
+    return rows, [r for r in schema_rows if r["schema"] == "public"], None
+
+
+def _read_grants(ctx, shared, instance, database, accounts):
+    """The two reads and their judgement: (grants, per account or None, lines). The
+    second read is made only when the first answered. Neither failing fails the skill."""
+    rows, schema_rows, why = read_rows(ctx, shared, instance, database, listed_only=False)
+    if why is not None:
         grants, line = _not_read(database, why)
         return grants, None, [line]
-    schema_rows = [r for r in schema_rows if r["schema"] == "public"]
-    return judge(database, accounts, rows, schema_rows)
+    return judge(database, accounts, rows, schema_rows or [])
 
 
 def _account_sentence(n, account, item):

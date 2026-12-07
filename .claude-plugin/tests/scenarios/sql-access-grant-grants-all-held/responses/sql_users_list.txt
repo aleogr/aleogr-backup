@@ -1,0 +1,3 @@
+postgres
+aleogr-shared-sql-admin@aleogr-shared-ab12.iam
+demo-web@aleogr-dev-demo-ab12.iam

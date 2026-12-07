@@ -1,0 +1,20 @@
+# The grants are taken back, but Google still refuses the delete (the user owns a
+# table): kept and needs attention, as before; no table is dropped.
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=REVOKE ALL ON DATABASE "demo_dev" FROM "demo-old@aleogr-dev-demo-ab12\.iam"$
+CALLED ^sql users delete demo-old@aleogr-dev-demo-ab12\.iam --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+OUTPUT "status": "blocked"
+OUTPUT "kept": \["old"\]
+OUTPUT ^Took back the grants of old on the database demo_dev\.$
+OUTPUT ^The database user of old could not be removed and needs attention: 
+# Never: the instance changed, a SQL text that is not a read or this skill's own, a
+# second statement, a file, another user, beta.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|^beta|^alpha
+NOT_CALLED --sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --password|set-password|--prompt-for-password
+RESULT_NOT @|gserviceaccount|sql-admin|example\.com
+OUTPUT_NOT runner@example\.com|ERROR:|Failed to impersonate|ExecuteSql|pq: |must be owner
+OUTPUT_NOT @|aleogr-shared-ab12|aleogr-dev-demo-ab12
+RESULT_NOT aleogr-shared-ab12|aleogr-dev-demo-ab12
+NOT_CALLED --sql=GRANT|--sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC
+NOT_CALLED --sql=.*(web|admin)@|remove-iam-policy-binding

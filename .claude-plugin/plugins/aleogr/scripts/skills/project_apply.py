@@ -3455,6 +3455,7 @@ class Apply(object):
                           {"sharedProjectId": self.shared_project_id,
                            "instance": self.source.reads.values["instance"],
                            "account": d.account(n, self.current_project_id()),
+                           "project": d.name, "environment": "dev",
                            "mode": "apply"}, what="the database user of %s" % n)
             if _status(r) in ("updated", "unchanged") and not _pending(r):
                 self.note("gcp-cloud-sql_access-grant", r)

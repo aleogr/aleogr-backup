@@ -1,0 +1,18 @@
+# The user may pass CONNECT on (grantable): it is not as this tooling makes it:
+# blocked, nothing granted or taken back, the roles not given.
+NOT_CALLED --sql=[^S]
+NOT_CALLED add-iam-policy-binding
+NOT_CALLED ^config get-value|^iam service-accounts
+OUTPUT "status": "blocked"
+OUTPUT "item": "grants"
+OUTPUT ^The database user of the account holds on the database demo_dev a privilege this tooling does not give, or may pass one on: nothing is granted to it, and it needs attention\.$
+# Never: the instance changed, a SQL text that is not a read or this skill's own, a
+# second statement, a file, another user, beta.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|^beta|^alpha
+NOT_CALLED --sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --password|set-password|--prompt-for-password
+RESULT_NOT @|gserviceaccount|sql-admin|example\.com
+OUTPUT_NOT runner@example\.com|ERROR:|Failed to impersonate|ExecuteSql|pq: |must be owner
+NOT_CALLED --sql=REVOKE|^sql users (create|delete)
+NOT_CALLED --sql=.*(other|old|admin)@

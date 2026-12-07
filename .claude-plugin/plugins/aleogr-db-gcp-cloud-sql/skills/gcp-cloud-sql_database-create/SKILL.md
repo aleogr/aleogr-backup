@@ -1,11 +1,13 @@
 ---
-description: Google Cloud SQL (gcp-cloud-sql) database create. Use to make an aleogr project's database for one environment on the shared platform's Cloud SQL instance when it is missing. Never starts the instance: on a stopped one it ends pending and names the command that starts it. Idempotent; plan by default. No cost of its own.
+description: Google Cloud SQL (gcp-cloud-sql) database create. Use to make an aleogr project's database for one environment on the shared platform's Cloud SQL instance when it is missing. Never starts the instance: on a stopped one it ends pending and names the command that starts it. Closes it to the other projects of the instance (REVOKE ... FROM PUBLIC). Idempotent; plan by default. No cost of its own.
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/bin/aleogr-db-gcp-cloud-sql" --read-only gcp-cloud-sql_database-create), Bash("${CLAUDE_PLUGIN_ROOT}/bin/aleogr-db-gcp-cloud-sql" --read-only gcp-cloud-sql_database-create *)
 ---
 
 # gcp-cloud-sql_database-create
 
-Makes the database `<project>_<environment>` on the shared Cloud SQL instance when it is missing, with the instance's defaults (no character set, no collation given). A database that exists is left alone. It creates no user and no password, and grants nothing: `gcp-cloud-sql_access-grant` makes each component's user.
+Makes the database `<project>_<environment>` on the shared Cloud SQL instance when it is missing, with the instance's defaults (no character set, no collation given). It creates no user and no password, and grants nothing to anyone: `gcp-cloud-sql_access-grant` makes each component's user and its grants.
+
+Once the database is found or made, it closes it to the other projects of the shared instance: when the read finds that `PUBLIC` holds anything on it, `mode=apply` runs `REVOKE ALL ON DATABASE "<db>" FROM PUBLIC` through the platform's database administrator, only when that administrator is judged `ready` by this same run, then reads again, and that read decides: `created` (made by this run) or `updated` (found and closed). Still open, the administrator not ready, or the read refused: `pending`, with the item `grants`. The plan says `would-update` for a database found open. The outputs' `open` is `true`, `false`, or `null` when it was not read, and `why` says why.
 
 It never starts, stops or changes the instance. A database is made through the Cloud SQL Admin API, which needs the instance running, and what that API answers on a stopped instance is not documented: so on an instance that is not running this skill runs no other command and ends `pending`, naming what to do by the state: on a stopped one, `/aleogr:project-apply confirm=yes`, which starts the instance when something must be made in it. A database costs nothing of its own: only the instance's running hours cost.
 

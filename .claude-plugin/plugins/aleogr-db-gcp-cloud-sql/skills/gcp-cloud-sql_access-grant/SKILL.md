@@ -1,5 +1,5 @@
 ---
-description: Google Cloud SQL (gcp-cloud-sql) access grant. Use to let one component's service account reach its database on the shared platform's Cloud SQL instance with no password - by granting it, as `serviceAccount:<e-mail>` only, the two connection roles (`roles/cloudsql.client`, `roles/cloudsql.instanceUser`) on the shared project, and by making it an IAM service-account user of the instance. Never a password, never another user type, never a wider role; never starts the instance. Idempotent; plan by default. No cost.
+description: Google Cloud SQL (gcp-cloud-sql) access grant. Use to let one component's service account reach its database on the shared platform's Cloud SQL instance with no password - by making it an IAM service-account user of the instance, giving that user CONNECT and TEMPORARY on its project's database and CREATE on its schema public, and granting it, as `serviceAccount:<e-mail>` only, the two connection roles (`roles/cloudsql.client`, `roles/cloudsql.instanceUser`) on the shared project. Never a password, never another user type, never a wider role; never starts the instance. Idempotent; plan by default. No cost.
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/bin/aleogr-db-gcp-cloud-sql" --read-only gcp-cloud-sql_access-grant), Bash("${CLAUDE_PLUGIN_ROOT}/bin/aleogr-db-gcp-cloud-sql" --read-only gcp-cloud-sql_access-grant *)
 ---
 
@@ -12,6 +12,8 @@ Lets one service account connect to the shared Cloud SQL instance as itself, wit
 
 It never creates a user with a password, never generates, reads or writes a password, never creates a user of any other type, never gives the user a database role, and never grants any other role or any role to another member. It removes nothing. It never starts, stops or changes the instance: a user is made through the Cloud SQL Admin API, which needs the instance running, so on an instance that is not running it makes nothing and grants nothing, and ends `pending` with the item `instance`, naming what to do by the state (on a stopped one, `/aleogr:project-apply confirm=yes`). The user always comes before the roles: the roles held mean that the user exists. There is no cost: roles and users cost nothing.
 
+Inside the project's database `<project>_<environment>` it gives the user two grants, between the user and the roles: `CONNECT` and `TEMPORARY` on the database, and `CREATE` on its schema `public`, each statement only when the read finds it missing, through the platform's database administrator, and only when that administrator is judged `ready` by this same run. The reads after the statements decide. When the grants are not there (the administrator not ready, a statement refused, the database not made yet, the grants not read) the roles are not given and the answer is `pending` with the item `grants`; a user that holds what this tooling does not give, or may pass a privilege on, is `blocked`. The outputs' `grants` says what the reads found: `{"read", "why", "connect", "temporary", "create"}`.
+
 ## Arguments
 
 Free text after the skill name, as `key=value` pairs. All are required except `mode`.
@@ -20,7 +22,9 @@ Free text after the skill name, as `key=value` pairs. All are required except `m
 |---|---|
 | `sharedProjectId=<id>` | The GCP project of the shared platform, which holds the instance. |
 | `instance=<name>` | The Cloud SQL instance name (the shared platform uses `aleogr-shared`). |
-| `account=<e-mail>` | The component's service account (`<project>-<component>@<project id>.iam.gserviceaccount.com`). |
+| `account=<e-mail>` | The component's service account (`<project>-<component>@<project id>.iam.gserviceaccount.com`), an account of `project` in `environment`. |
+| `project=<name>` | The aleogr project name: its database is `<project>_<environment>`. |
+| `environment=<name>` | The environment: `dev`, `hom` or `prd`. |
 | `mode=plan\|apply` | `plan` (default) reports and changes nothing; `apply` executes. |
 
 It never starts the instance: on one that is not running it ends `pending` with the item `instance`.

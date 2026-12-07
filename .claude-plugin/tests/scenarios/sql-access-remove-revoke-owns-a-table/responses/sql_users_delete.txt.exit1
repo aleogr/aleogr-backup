@@ -1,0 +1,1 @@
+ERROR: (gcloud.sql.users.delete) HTTPError 400: Invalid request: failed to delete user demo-old@aleogr-dev-demo-ab12.iam: . role "demo-old@aleogr-dev-demo-ab12.iam" cannot be dropped because some objects depend on it Details: 1 object in database demo_dev.

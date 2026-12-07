@@ -1,0 +1,5 @@
+# An account of another project: refused before any command.
+NOT_CALLED .
+OUTPUT "status": "failed"
+OUTPUT ^account must be the account of a component of the project demo in its environment dev \(demo-<component>@aleogr-dev-demo-<random>\.iam\.gserviceaccount\.com\)\.$
+RESULT_NOT @
