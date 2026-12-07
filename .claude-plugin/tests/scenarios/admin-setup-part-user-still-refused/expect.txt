@@ -1,0 +1,32 @@
+# part=user, the user made and the SQL read still refused after five tries: the run
+# ends updated, never failed, with the state ready, its database user not read (a
+# caller does not go on).
+COUNT 4 ^sleep 30$
+AT_MOST 4 ^sleep
+OUTPUT "status": "updated"
+OUTPUT "state": "ready, its database user not read",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "running",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": "administrator"$
+OUTPUT ^Made the administrator's database user, a member of cloudsqlsuperuser\.$
+OUTPUT ^The administrator's database user was not read yet: a new permission takes a minute or two to work at Google\. /aleogr:platform-plan reads it again\.$
+OUTPUT_NOT "status": "(failed|pending)"
+OUTPUT "pending": \[\]
+# part=user never makes the account nor a binding: they are platform-apply's.
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+AT_MOST 1 ^sql users create
+ORDER ^sql users create >> execute-sql
+COUNT 5 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, CASE WHEN a\.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid\(a\.grantee\) END AS grantee, a\.privilege_type AS privilege, a\.is_grantable AS grantable, pg_has_role\(current_user, 'cloudsqlsuperuser', 'member'\) AS admin FROM pg_database d CROSS JOIN LATERAL aclexplode\(COALESCE\(d\.datacl, acldefault\('d', d\.datdba\)\)\) a ORDER BY 1, 3, 4$
+AT_MOST 5 execute-sql
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

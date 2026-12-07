@@ -12,7 +12,10 @@ provider command runs.
 
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -924,6 +927,221 @@ class TestNothingOfGoogleIsPrinted(unittest.TestCase):
                 self.check(*run(answers, mode=mode))
 
 
+# ---------------------------------------------------------------------------
+# Stage 6.2b: admin_state, the one judgement the other skills of the plugin call, and
+# part=user.
+
+SCENARIOS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                                          "scenarios"))
+FAKE_BIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                                         "bin"))
+
+
+class ScenarioContext(common.Context):
+    """A context whose commands are answered by a scenario's responses, through the fake
+    CLI of the scenarios (tests/bin): mode=plan and admin_state see the same answers."""
+
+    def __init__(self, scenario, log):
+        common.Context.__init__(self, PLUGIN, ROOT, SKILL, skill, "plan",
+                                {"mode": "plan"}, read_only=True)
+        self.responses = os.path.join(SCENARIOS, scenario, "responses")
+        self.log = log
+        self.ran = []
+
+    def execute(self, argv, timeout=None, bearer=None):
+        plain = [a.value if isinstance(a, common.Hidden) else a for a in argv]
+        self.ran.append(" ".join(plain))
+        env = dict(os.environ, FAKE_LOG=self.log, FAKE_RESPONSES=self.responses,
+                   PYTHONDONTWRITEBYTECODE="1")
+        for k in ("FAKE_AFTER", "FAKE_FOLDER", "FAKE_WAIT_KEY", "FAKE_WAIT_SECONDS"):
+            env.pop(k, None)
+        p = subprocess.run([os.path.join(FAKE_BIN, plain[0])] + plain[1:],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, env=env)
+        return common.Completed(p.returncode, p.stdout.decode(), p.stderr.decode())
+
+
+def state_of(answers):
+    common.reset_wait_budget()
+    ctx = FakeContext({"mode": "plan"}, answers, read_only=True)
+    return skill.admin_state(ctx, S, I), ctx
+
+
+class TestAdminState(unittest.TestCase):
+    def test_each_scenario_of_6_2a_gives_the_state_mode_plan_gives(self):
+        names = sorted(n for n in os.listdir(SCENARIOS)
+                       if n.startswith("admin-setup-") and not n.startswith("admin-setup-part-"))
+        self.assertGreaterEqual(len(names), 18)
+        top = tempfile.mkdtemp(prefix="aleogr-admin-state-")
+        try:
+            for n in names:
+                with self.subTest(scenario=n):
+                    common.reset_wait_budget()
+                    plan_ctx = ScenarioContext(n, os.path.join(top, n + ".plan.log"))
+                    r = skill.run({"sharedProjectId": S, "instance": I, "mode": "plan"},
+                                  plan_ctx)
+                    common.reset_wait_budget()
+                    ctx = ScenarioContext(n, os.path.join(top, n + ".state.log"))
+                    state, why = skill.admin_state(ctx, S, I)
+                    self.assertEqual(state, out(r)["state"])
+                    self.assertEqual(ctx.ran, plan_ctx.ran)
+                    if state == skill.READY:
+                        self.assertIsNone(why)
+                    else:
+                        self.assertTrue(why)
+                    if r.status == "failed":
+                        self.assertEqual((state, why), (None, "not read"))
+                    if state == skill.NOT_READ and out(r)["why"]:
+                        self.assertEqual(why, out(r)["why"])
+        finally:
+            shutil.rmtree(top)
+
+    def test_each_state_and_its_why(self):
+        bad_role = ready(True)
+        bad_role[POLICY] = [ok(project_policy())]
+        key = ready(True)
+        key[KEYS] = [ok([{"name": "k"}])]
+        refused = ready(True)
+        refused[SQL] = [REFUSED]
+        no_user = ready(True)
+        no_user[USERS] = [ok([BUILT_IN])]
+        failed = ready(True)
+        failed[POLICY] = [DENIED]
+        no_account = ready(True)
+        no_account[ACCOUNT] = [ok("")]
+        cases = ((ready(True), (skill.READY, None)),
+                 (ready(), (skill.NOT_READ, "instance stopped")),
+                 (refused, (skill.NOT_READ, "administrator")),
+                 (missing(), (skill.MISSING, "missing: account, role, impersonation")),
+                 (missing(True, None), (skill.MISSING, "missing: account, role, "
+                                                       "impersonation, data api, user")),
+                 (bad_role, (skill.INCOMPLETE, "missing: role")),
+                 (no_user, (skill.INCOMPLETE, "missing: user")),
+                 (key, (skill.ATTENTION, "needs attention: a key")),
+                 (failed, (None, "not read")),
+                 (no_account, (None, "not read")))
+        for answers, want in cases:
+            with self.subTest(want=want):
+                got, ctx = state_of(answers)
+                self.assertEqual(got, want)
+                self.assertEqual(ctx.writes, [])
+                self.assertNotIn(SLEEP, ctx.ran)
+
+    def test_it_writes_nothing_and_waits_for_nothing(self):
+        for answers in (ready(True), ready(), missing(True, None)):
+            a = dict(answers)
+            a[SQL] = [REFUSED]
+            got, ctx = state_of(a)
+            self.assertEqual(ctx.writes, [])
+            self.assertNotIn(SLEEP, ctx.ran)
+            self.assertLessEqual(ctx.ran.count(SQL), 1)
+
+    def test_nothing_of_google_is_in_the_why(self):
+        for command in (INSTANCE, ADMIN, KEYS, POLICY, OWN, USERS, SQL):
+            a = ready(True)
+            a[command] = [DENIED]
+            (state, why), ctx = state_of(a)
+            for word in (PLANTED, "ERROR", S, "@", "secret"):
+                self.assertNotIn(word, str(why))
+
+
+def part_user(answers, mode="apply"):
+    return run(answers, mode=mode, part="user")
+
+
+class TestPartUser(unittest.TestCase):
+    def test_it_never_builds_the_account_nor_a_binding(self):
+        def boom(*a, **k):
+            raise AssertionError("part=user built a write of platform-apply")
+        saved = (skill.account_write, skill.role_write, skill.impersonation_write)
+        skill.account_write = skill.role_write = skill.impersonation_write = boom
+        try:
+            no_role = ready(True)
+            no_role[POLICY] = [ok(project_policy())]
+            key = ready(True)
+            key[KEYS] = [ok([{"name": "k"}])]
+            no_user = ready(True, None)
+            no_user[USERS] = [ok([BUILT_IN]), ok([BUILT_IN, THE_USER])]
+            no_user[INSTANCE] = [ok(instance(True, None)), ok(instance(True))]
+            no_user.update({W_DATA_API: [ok("")], W_USER: [ok("")]})
+            for answers in (ready(True), ready(), missing(), missing(True, None), no_role,
+                            key, no_user):
+                for mode in ("plan", "apply"):
+                    r, ctx = part_user(answers, mode)
+                    for w in (W_ACCOUNT, W_ROLE, W_IMPERSONATION):
+                        self.assertNotIn(w, ctx.ran)
+        finally:
+            skill.account_write, skill.role_write, skill.impersonation_write = saved
+
+    def test_not_ready_is_blocked_and_makes_nothing(self):
+        no_role = ready(True)
+        no_role[POLICY] = [ok(project_policy())]
+        no_act = ready(True)
+        no_act[OWN] = [ok(own_policy())]
+        key = ready(True)
+        key[KEYS] = [ok([{"name": "k"}])]
+        for answers, state, reason in ((missing(True, None), "missing", "not ready"),
+                                       (missing(), "missing", "not ready"),
+                                       (no_role, "incomplete", "not ready"),
+                                       (no_act, "incomplete", "not ready"),
+                                       (key, "needs attention", "needs attention")):
+            with self.subTest(state=state, reason=reason):
+                r, ctx = part_user(answers)
+                self.assertEqual((r.status, out(r)["state"], ctx.writes),
+                                 ("blocked", state, []))
+                self.assertEqual(r.lines[0], "The platform's database administrator is not "
+                                             "ready: run /aleogr:platform-plan.")
+                self.assertEqual([(p["item"], p["reason"]) for p in r.block["pending"]],
+                                 [("database admin", reason)])
+                self.assertNotIn(SQL, ctx.ran)
+
+    def test_the_instance_not_running_is_pending_and_makes_nothing(self):
+        for answers in (ready(), ready(api=None)):
+            r, ctx = part_user(answers)
+            self.assertEqual((r.status, out(r)["state"], ctx.writes),
+                             ("pending", skill.NOT_READ, []))
+            self.assertIn("Nothing was changed.", r.lines)
+            self.assertEqual(r.block["pending"][0]["reason"],
+                             skill.NOT_RUNNING_REASON % "stopped")
+
+    def test_it_makes_the_data_api_then_the_user_and_reads_again(self):
+        a = ready(True, None)
+        a[USERS] = [ok([BUILT_IN]), ok([BUILT_IN, THE_USER])]
+        a[INSTANCE] = [ok(instance(True, None)), ok(instance(True))]
+        a.update({W_DATA_API: [ok("")], W_USER: [ok("")]})
+        r, ctx = part_user(a)
+        self.assertEqual(ctx.writes, [W_DATA_API, W_USER])
+        self.assertEqual((r.status, out(r)["state"]), ("updated", skill.READY))
+        self.assertEqual(ctx.ran[-1], SQL)
+        r, ctx = part_user(a, mode="plan")
+        self.assertEqual((r.status, ctx.writes), ("would-update", []))
+        self.assertEqual(r.lines[-2:], [skill.WOULD[skill.DATA_API], skill.WOULD[skill.USER]])
+
+    def test_ready_makes_nothing(self):
+        r, ctx = part_user(ready(True))
+        self.assertEqual((r.status, out(r)["state"], ctx.writes), ("unchanged", "ready", []))
+
+    def test_a_refused_read_after_the_user_waits_and_stays_not_read(self):
+        a = ready(True)
+        a[USERS] = [ok([BUILT_IN]), ok([BUILT_IN, THE_USER])]
+        a[SQL] = [REFUSED]
+        a[W_USER] = [ok("")]
+        r, ctx = part_user(a)
+        self.assertEqual(ctx.writes, [W_USER])
+        self.assertEqual(ctx.ran.count(SLEEP), skill.SQL_TRIES - 1)
+        self.assertEqual((r.status, out(r)["state"], out(r)["why"]),
+                         ("updated", skill.NOT_READ, "administrator"))
+
+    def test_the_instance_stopping_under_the_run_is_not_a_failure(self):
+        a = ready(True, None)
+        a[INSTANCE] = [ok(instance(True, None)), ok(instance(False))]
+        a[W_DATA_API] = [err("(gcloud.sql.instances.patch) FAILED_PRECONDITION: stopped.")]
+        r, ctx = part_user(a)
+        self.assertEqual(ctx.writes, [W_DATA_API])
+        self.assertEqual(r.status, "unchanged")
+        self.assertIn(skill.STATE_CHANGED, r.lines)
+
+
 class TestArguments(unittest.TestCase):
     def test_refused_before_any_command(self):
         cases = (({"sharedProjectId": None}, "sharedProjectId is missing."),
@@ -933,7 +1151,8 @@ class TestArguments(unittest.TestCase):
                  ({"instance": "-x"}, "instance must have 1 to 60 lowercase letters, digits "
                                       "and hyphens, starting with a letter."),
                  ({"mode": "destroy"}, "mode must be plan or apply."),
-                 ({"part": "user"}, "part is not an argument of %s." % SKILL),
+                 ({"part": "users"}, "part must be user."),
+                 ({"part": ""}, "part must be user."),
                  ({"region": "us-central1"}, "region is not an argument of %s." % SKILL))
         for over, sentence in cases:
             with self.subTest(over=over):

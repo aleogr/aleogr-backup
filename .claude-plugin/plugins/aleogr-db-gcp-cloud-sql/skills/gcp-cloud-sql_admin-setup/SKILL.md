@@ -23,17 +23,20 @@ This skill reads, in this order: the active account (`gcloud config get-value ac
 
 With `mode=apply` it makes what is missing, in the order of the pieces: the account (`gcloud iam service-accounts create`), its role (`gcloud projects add-iam-policy-binding`), the impersonation (`gcloud iam service-accounts add-iam-policy-binding`) and, only while the instance runs, the Data API (`gcloud sql instances patch ... --data-api-access=ALLOW_DATA_API`) and the user (`gcloud sql users create ... --database-roles=cloudsqlsuperuser`). A binding refused while the new account is not visible yet is tried again, at most 10 times with a wait of 30 seconds between tries. Then everything is read again, and that read decides; a SQL read refused because the new permission does not work yet is tried again, at most 5 times, and a read still refused ends `updated`, never `failed`. It never starts the instance: with it stopped, the first three pieces are made and the two others are left to the first run that finds it running. The status is `would-update`, `updated`, `unchanged`, `blocked` (`needs attention`), `pending` (the run's waits are spent) or `failed`.
 
+With `part=user` (what `/aleogr:project-apply` calls before it makes anything in the instance) it makes only the Data API and the user, never the account nor its two bindings, which are the platform's. After the same reads: the account absent, its role or its impersonation missing, or `needs attention`: nothing is made, the status is `blocked` and the answer says `The platform's database administrator is not ready: run /aleogr:platform-plan.`; the instance not running: nothing is made, the status is `pending`; otherwise the Data API then the user, where missing, as above. Only the state `ready` lets the caller go on.
+
 The answer never holds the shared project's id, an account, a member, a database user or what a command printed: the administrator is `the platform's database administrator`. It has no cost of its own.
 
 ## Arguments
 
-Free text after the skill name, as `key=value` pairs. All are required except `mode`.
+Free text after the skill name, as `key=value` pairs. All are required except `mode` and `part`.
 
 | Argument | Meaning |
 |---|---|
 | `sharedProjectId=<id>` | The GCP project of the shared platform, which holds the instance and the administrator. |
 | `instance=<name>` | The Cloud SQL instance name (the shared platform uses `aleogr-shared`). |
 | `mode=plan\|apply` | `plan` (default) reports and changes nothing; `apply` executes. |
+| `part=user` | Only the Data API and the database user; absent, the whole administrator. |
 
 The command checks the arguments itself: pass them as they were given, and never ask for one that is missing.
 

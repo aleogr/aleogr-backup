@@ -1,0 +1,32 @@
+# part=user, the instance running with its Data API off and no user: the Data API is
+# turned on first, then the user is made; the account and its bindings, there, are not
+# made again.
+NOT_CALLED ^sleep
+OUTPUT "status": "updated"
+OUTPUT "state": "ready",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "running",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^Turned on the Data API of the shared instance\.$
+OUTPUT ^Made the administrator's database user, a member of cloudsqlsuperuser\.$
+# part=user never makes the account nor a binding: they are platform-apply's.
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+CALLED ^sql instances patch aleogr-shared --project=aleogr-shared-ab12 --data-api-access=ALLOW_DATA_API --quiet$
+AT_MOST 1 ^sql instances patch
+CALLED ^sql users create aleogr-shared-sql-admin@aleogr-shared-ab12\.iam --instance=aleogr-shared --project=aleogr-shared-ab12 --type=cloud_iam_service_account --database-roles=cloudsqlsuperuser --quiet$
+AT_MOST 1 ^sql users create
+ORDER ^sql instances patch >> ^sql users create
+ORDER ^sql users create >> execute-sql
+COUNT 1 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, CASE WHEN a\.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid\(a\.grantee\) END AS grantee, a\.privilege_type AS privilege, a\.is_grantable AS grantable, pg_has_role\(current_user, 'cloudsqlsuperuser', 'member'\) AS admin FROM pg_database d CROSS JOIN LATERAL aclexplode\(COALESCE\(d\.datacl, acldefault\('d', d\.datdba\)\)\) a ORDER BY 1, 3, 4$
+AT_MOST 1 execute-sql
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:
