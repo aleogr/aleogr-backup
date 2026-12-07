@@ -1,0 +1,1 @@
+/aleogr-repo-github:github_promotion-describe owner=example-org name=example-repo branch=main run=yes commit=cccccccccccccccccccccccccccccccccccccccc

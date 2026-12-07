@@ -1,0 +1,15 @@
+{
+  "total_count": 12,
+  "workflow_runs": [
+    {
+      "id": 100000012,
+      "name": "ci",
+      "head_branch": "main",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "event": "push",
+      "status": "in_progress",
+      "conclusion": null,
+      "html_url": "https://github.com/example-org/example-repo/actions/runs/100000012"
+    }
+  ]
+}

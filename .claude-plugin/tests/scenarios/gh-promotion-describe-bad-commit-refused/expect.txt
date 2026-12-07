@@ -1,0 +1,4 @@
+NOT_CALLED ^git
+NOT_CALLED ^gh
+OUTPUT ^commit is not valid: it must be a full commit id of 40 characters of 0-9 and a-f\.$
+OUTPUT "status": "failed"

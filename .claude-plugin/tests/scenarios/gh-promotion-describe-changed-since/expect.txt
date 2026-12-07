@@ -1,0 +1,8 @@
+CALLED ^git rev-parse HEAD$
+CALLED ^gh api repos/example-org/example-repo/actions/workflows/ci\.yml/runs\?branch=main&event=push&per_page=1$
+CALLED ^git show c{40}:\.aleogr/project\.json$
+CALLED ^git diff --name-only --no-renames c{40} HEAD$
+OUTPUT "status": "unchanged"
+OUTPUT "headSha": "a{40}"
+OUTPUT "commit": \{ "sha": "c{40}", "components": \[\{ "name": "web", "path": "web" \}, \{ "name": "api", "path": "api" \}\], "why": null, "changed": \["\.aleogr/project\.json", "\.github/workflows/ci\.yml"\] \}
+OUTPUT ^Files changed since the commit ccccccc: 2\.$
