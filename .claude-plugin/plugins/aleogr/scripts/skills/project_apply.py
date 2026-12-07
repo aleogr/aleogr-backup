@@ -5504,9 +5504,11 @@ def _skill_name(result):
     return action_name
 
 
-def proposal_stop(result, written):
+def proposal_stop(result, written, again=None):
     """The stop of a proposal: github_pull-request-open's `result` did not open the pull
-    request. `written`: the files this run wrote in the folder, in order. Returns
+    request. `written`: the files this run wrote in the folder, in order. `again`: the next
+    command once the cause is fixed, when the files are in a local branch (project-promote's
+    "run /aleogr:project-promote again"); None keeps project-apply's (BRANCH_NEXT). Returns
     (status, items, sentences, changed): what the run ends with, and whether something was
     changed all the same (a commit in a local branch, a branch pushed). One text for
     project-apply and project-promote."""
@@ -5521,7 +5523,7 @@ def proposal_stop(result, written):
                 nxt = x.get("how")
         rest = [x for x in own if x.get("item") != "open the pull request"]
         template = BRANCH_HOW if written else BRANCH_ONLY_HOW
-        how = template % (as_how(cause), branch, nxt or BRANCH_NEXT)
+        how = template % (as_how(cause), branch, nxt or again or BRANCH_NEXT)
         sentences = [cause]
         if written:
             sentences.append(FILES_IN_BRANCH % branch)

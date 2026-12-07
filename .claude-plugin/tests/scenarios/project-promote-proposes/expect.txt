@@ -35,3 +35,4 @@ OUTPUT "status": "updated"
 OUTPUT "commit": "1{40}"
 OUTPUT "components": \["api", "web"\]
 OUTPUT "item": "pull request #7 is open"
+OUTPUT ^merge https://github\.com/example-org/demo/pull/7: the merge deploys the commit 1111111 to hom\. Then run /aleogr:project-apply confirm=yes, which brings the merge into this folder, and /aleogr:project-plan, which shows the version of hom$

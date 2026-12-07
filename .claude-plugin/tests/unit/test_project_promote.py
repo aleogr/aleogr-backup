@@ -503,17 +503,99 @@ class TestTheProposal(unittest.TestCase):
         for word in ("gcp_deploy", "pr merge", "ctx.write(", "ctx.run(", "ctx.remove_file"):
             self.assertNotIn(word, text)
 
-    def test_a_stop_of_the_pull_request_is_said_as_project_apply_says_it(self):
-        stop = res("failed", ["The branch aleogr/change-abc123 could not be pushed: x; "
-                              "nothing reached GitHub, and the commit is kept in the local "
-                              "branch aleogr/change-abc123."])
-        h = Harness(answers={"github_pull-request-open": stop}).run()
-        st, items, sentences, _ = skill.PA.proposal_stop(stop, [DECL_PATH, CI_PATH])
+    def test_the_item_after_the_pull_request(self):
+        h = Harness().run()
+        how = h.block["pending"][0]["how"]
+        self.assertEqual(how, skill.MERGE_HOW % (PR_URL, HEAD[:7]))
+        self.assertTrue(how.startswith("merge %s: the merge deploys the commit 1111111 to "
+                                       "hom." % PR_URL))
+        self.assertNotEqual(how, skill.PA.PR_HOW % PR_URL)
+
+
+PUSH_REFUSED = res("failed", [
+    "The branch aleogr/change-abc123 could not be pushed: x; nothing reached GitHub, and "
+    "the commit is kept in the local branch aleogr/change-abc123.",
+    "This folder is back on main."])
+PUSHED_NOT_OPENED = res("updated", [
+    "The branch aleogr/change-abc123 is on GitHub, but the pull request was not opened: x.",
+    "Open it with: gh pr create ..."],
+    pending=[{"item": "open the pull request", "reason": "manual",
+              "how": "gh pr create --repo example-org/demo --head aleogr/change-abc123"}])
+NOT_COMMITTED = res("failed", ["The account of gh could not be read: x.",
+                               "Nothing was committed, and nothing reached GitHub."])
+
+
+class TestStopOfThePullRequest(unittest.TestCase):
+    """A stop of github_pull-request-open itself: files in a local branch are said as
+    project-apply says them, with this skill as the next command; files that the answer
+    tells were not committed are put back; anything else is left, and said."""
+
+    def test_push_refused_names_this_skill(self):
+        h = Harness(answers={"github_pull-request-open": PUSH_REFUSED}).run()
+        st, items, sentences, _ = skill.PA.proposal_stop(
+            PUSH_REFUSED, [DECL_PATH, CI_PATH], again="run /aleogr:project-promote again")
         self.assertEqual(h.block["status"], st)
         self.assertEqual(h.block["pending"], items)
+        how = items[0]["how"]
+        self.assertIn("are in the local branch aleogr/change-abc123, not in this folder", how)
+        self.assertTrue(how.endswith(": fix the cause, then run /aleogr:project-promote "
+                                     "again"), how)
         for s in sentences:
             self.assertIn(s, h.lines)
         self.assertNotIn("restore", h.kinds())
+        self.assertIn("discard", h.kinds())
+
+    def test_project_apply_s_text_is_unchanged_by_default(self):
+        _st, items, _s, _c = skill.PA.proposal_stop(PUSH_REFUSED, [DECL_PATH])
+        self.assertTrue(items[0]["how"].endswith(skill.PA.BRANCH_NEXT))
+
+    def test_a_pushed_branch_keeps_the_command_that_opens_it(self):
+        h = Harness(answers={"github_pull-request-open": PUSHED_NOT_OPENED}).run()
+        self.assertTrue(h.block["pending"][0]["how"].endswith(
+            "gh pr create --repo example-org/demo --head aleogr/change-abc123"))
+        self.assertNotIn("restore", h.kinds())
+
+    def test_nothing_committed_restores(self):
+        for r in (NOT_COMMITTED,
+                  res("failed", ["The change in this folder conflicts with what the "
+                                 "repository has now; nothing was committed.",
+                                 "Nothing reached GitHub."]),
+                  res("unchanged", ["No tooling pull request is open."]),
+                  dict(res("failed", ["The command could not be found."]),
+                       callError="not-found")):
+            h = Harness(answers={"github_pull-request-open": r}).run()
+            self.assertEqual(h.kinds()[-3:], ["github_pull-request-open", "restore",
+                                              "discard"], r)
+            self.assertEqual(h.block["status"], "failed")
+            self.assertIn(skill.RESTORED, h.lines)
+            self.assertTrue(h.block["pending"][0]["how"].endswith(
+                "fix the cause, then run /aleogr:project-promote again"))
+            self.assertEqual(h.block["outputs"]["commit"], None)
+
+    def test_an_uncertain_answer_leaves_the_files_and_says_so(self):
+        staged = res("failed", [
+            "The changed files could not be committed: git refused the commit; nothing "
+            "reached GitHub.",
+            "The named files stay staged in this folder, and the empty local branch "
+            "aleogr/change-abc123 is kept."])
+        still = res("failed", ["The changed files could not be committed: x.",
+                               "This folder is still on aleogr/change-abc123: git refused "
+                               "to switch it back to main."])
+        aborted = res("failed", [common.REFUSED_WRITTEN.format(writes="git switch -c x")])
+        no_result = dict(res("failed", ["The command gave no result."]),
+                         callError="no-result")
+        for r in (staged, still, aborted, no_result):
+            h = Harness(answers={"github_pull-request-open": r}).run()
+            self.assertNotIn("restore", h.kinds(), r)
+            self.assertEqual(h.block["status"], "failed")
+            self.assertIn(skill.UNKNOWN, h.lines)
+            self.assertEqual(h.block["pending"][0]["how"], skill.UNKNOWN_HOW)
+
+    def test_an_abort_of_the_call_leaves_the_files(self):
+        h = Harness(answers={"github_pull-request-open": KeyboardInterrupt()})
+        with self.assertRaises(KeyboardInterrupt):
+            h.run()
+        self.assertEqual(h.kinds()[-2:], ["github_pull-request-open", "discard"])
 
 
 class TestRestore(unittest.TestCase):

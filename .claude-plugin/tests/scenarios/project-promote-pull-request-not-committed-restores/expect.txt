@@ -1,0 +1,13 @@
+# Everything is written, then github_pull-request-open stops before any commit (the account of
+# gh cannot be read): nothing was committed, so both files are put back byte for byte, as for
+# a stop before the call, and the next command is this skill again.
+CALLED ^gh api user$
+NOT_CALLED ^git (switch|add|commit|-c credential)|^gh pr create
+SAME_FILE .aleogr/project.json .claude-plugin/tests/scenarios/project-promote-pull-request-not-committed-restores/files/.aleogr/project.json
+SAME_FILE .github/workflows/ci.yml .claude-plugin/tests/scenarios/project-promote-pull-request-not-committed-restores/files/.github/workflows/ci.yml
+OUTPUT ^The account of gh could not be read: 
+OUTPUT ^The declaration and ci\.yml were put back as they were: nothing is left written in this folder\.$
+OUTPUT fix the cause, then run /aleogr:project-promote again$
+OUTPUT_NOT ^github_|/aleogr:project-apply
+OUTPUT "status": "failed"
+OUTPUT "commit": null

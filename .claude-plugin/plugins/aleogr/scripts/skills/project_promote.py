@@ -28,8 +28,11 @@ canonical form, through ctx.write_file); github_ci-setup mode=apply ref=latest w
 promotion, which writes ci.yml (this module never writes ci.yml itself: the backup's
 restore is the only way it puts it back); github_pull-request-open with the two paths. A
 stop before the pull request's call puts both files back (restore), so nothing is left
-written; a stop of the pull request's call itself is said as project-apply says it
-(project_apply.proposal_stop).
+written. A stop of the pull request's call itself: files committed in a local branch (or a
+branch pushed) are said as project-apply says them (project_apply.proposal_stop), with this
+skill as the next command; when its answer tells that nothing was committed or staged, both
+files are put back; otherwise they are left as they are, and the answer says what is not
+known.
 """
 
 import copy
@@ -138,6 +141,23 @@ MERGE_DOES = ("Merging it deploys %s to hom, built from that commit; because ci.
               "the merge also runs the checks and the dev deploys of every component. Nothing "
               "is deployed before the merge, which is the owner's.")
 TITLE = "Promote %s to hom"
+# After a promotion pull request is open: the merge deploys; the folder is then behind the
+# merge, and project-apply is the tooling's way to bring it in (as BEHIND_HOW).
+MERGE_HOW = ("merge %s: the merge deploys the commit %s to hom. Then run /aleogr:project-apply "
+             "confirm=yes, which brings the merge into this folder, and /aleogr:project-plan, "
+             "which shows the version of hom")
+# A stop of github_pull-request-open whose files are in a local branch (proposal_stop).
+AGAIN_HOW = "run /aleogr:project-promote again"
+# Words of github_pull-request-open's answer after which it is not known that nothing of
+# the proposal was committed or staged.
+UNCERTAIN_WORDS = ("staged", "is kept", "still on")
+UNKNOWN = ("The answer of github_pull-request-open does not tell that nothing was committed or "
+           "staged, so .aleogr/project.json and .github/workflows/ci.yml were left as they are "
+           "in this folder.")
+UNKNOWN_HOW = ("see where the promotion's files are with git status and git branch, put "
+               ".aleogr/project.json and .github/workflows/ci.yml back as on the default "
+               "branch (git checkout HEAD -- .aleogr/project.json .github/workflows/ci.yml), "
+               "then run /aleogr:project-promote")
 NOTE = ("Merging this deploys %s to hom, built from the commit %s. Because it changes "
         "ci.yml, the merge also runs the checks and the dev deploys of every component.")
 NOTE_SHORT = ("Merging this deploys the promoted components to hom, built from the commit %s. "
@@ -157,6 +177,25 @@ class End(Exception):
     def __init__(self, result):
         Exception.__init__(self)
         self.result = result
+
+
+def uncommitted(result):
+    """True only when github_pull-request-open's `result` tells that it committed, staged
+    and left nothing: it ended failed, pending or unchanged with no pull request, it ran
+    (it is not a command that gave no result), it ran no write before an abort, and no
+    line of its answer says that files stay staged, that a branch or commit is kept, or
+    that the folder is still on another branch."""
+    if not isinstance(result, dict) or _status(result) not in ("failed", "pending",
+                                                                "unchanged"):
+        return False
+    if result.get("callError") == "no-result" or PA.wrote_before_abort(result):
+        return False
+    if isinstance(_out(result).get("pullRequest"), dict):
+        return False
+    for line in PA._answer(result):
+        if any(w in line for w in UNCERTAIN_WORDS):
+            return False
+    return True
 
 
 def note(names, head):
@@ -420,22 +459,36 @@ class Promote(object):
              "title": TITLE % head[:7], "note": note(self.components, head), "mode": "apply"}
         try:
             r = self.call(GH, "github_pull-request-open", a)
-        finally:
-            backup.discard()  # the files are in the pull request, or as it left them
+        except BaseException:
+            # Where the files are is not known: they are left as they are.
+            backup.discard()
+            raise
         o = _out(r)
         pr = o.get("pullRequest") if isinstance(o.get("pullRequest"), dict) else None
         if _status(r) == "created" and pr:
+            backup.discard()
             self.made.append("github_pull-request-open: created")
             self.pull_request = {"number": pr.get("number"), "url": pr.get("url")}
             names = _join(self.components)
             pending = [item("pull request #%s is open" % pr.get("number"),
-                            PA.PR_HOW % pr.get("url"))] + _pending(r)
+                            MERGE_HOW % (pr.get("url"), head[:7]))] + _pending(r)
             self.end("updated", [PROPOSED % (head[:7], head, names), MERGE_DOES % names],
                      pending, extra=[pr.get("url")])
-        # Any other ending: said as project-apply says the stop of a proposal.
-        st, items, sentences, _changed = PA.proposal_stop(r, self.written)
-        self.end(st, sentences, items)
-
+        if PA._local_branch(r) or _status(r) == "updated":
+            # The files are in a local branch (or a pushed one): said as project-apply
+            # says it, with this skill as the next command.
+            backup.discard()
+            st, items, sentences, _changed = PA.proposal_stop(r, self.written, again=AGAIN_HOW)
+            self.end(st, sentences, items)
+        cause = first_sentence(r)
+        if not uncommitted(r):
+            # The answer does not tell that nothing was committed or staged: the files are
+            # left as they are, and the answer says what is not known.
+            backup.discard()
+            self.end("failed", (PA._answer(r)[:2] or [cause]) + [UNKNOWN],
+                     [item("promotion", UNKNOWN_HOW)] + _pending(r))
+        # Nothing was committed: both files back, as for a stop before the call.
+        self.restore_stop(backup, cause, "failed", _pending(r))
 
 def run(args, ctx):
     return Promote(args, ctx).run()
