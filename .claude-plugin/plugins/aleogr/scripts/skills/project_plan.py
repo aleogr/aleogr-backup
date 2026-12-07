@@ -509,6 +509,9 @@ _COMPONENT_KEYS = ("name", "stack", "path", "version", "database", "address", "p
 ADDRESS_VALUES = ("project", "component")
 _CLOUD_KEYS = ("provider", "region", "root")
 _ENVIRONMENT_KEYS = ("tenants",)
+# The environments a declaration may hold, in the order the file writes them: `hom` only
+# beside `dev`.
+DECLARED_ENVIRONMENTS = ("dev", "hom")
 
 _NAME = re.compile(r"^[a-z](?:[a-z0-9-]{0,12}[a-z0-9])?$")
 _OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
@@ -732,7 +735,11 @@ def check_declaration(data, min_version=None):
         envs = data["environments"]
         if not isinstance(envs, dict) or not envs:
             raise Invalid("environments must be an object with at least one key")
-        _unknown_keys(envs, ("dev",), "environments")
+        _unknown_keys(envs, DECLARED_ENVIRONMENTS, "environments")
+        if "hom" in envs and "dev" not in envs:
+            raise Invalid("environments.hom needs environments.dev")
+        if list(envs) != [e for e in DECLARED_ENVIRONMENTS if e in envs]:
+            raise Invalid("environments must have dev before hom")
         for ename in envs:
             _check_environment(ename, envs[ename], project_address)
         if "cloud" not in data:
@@ -945,10 +952,9 @@ class Declaration(object):
         return dict((c["name"], c["address"]) for c in self.components
                     if c.get("address") in ADDRESS_VALUES)
 
-    @property
-    def database(self):
-        """<database>: <name>_dev with every - written _."""
-        return "%s_dev" % self.name.replace("-", "_")
+    def database(self, environment):
+        """<database>: <name>_<environment> with every - written _."""
+        return "%s_%s" % (self.name.replace("-", "_"), environment)
 
     def module(self, component):
         return "github.com/%s/%s/%s" % (self.owner, self.repo_name, component["path"])
@@ -2696,7 +2702,7 @@ def database_removed(r):
     if r.failure or result is None or _failed(result):
         return None
     o = _out(result)
-    if o.get("database") != r.decl.database or o.get("copies") != AS_DECLARED:
+    if o.get("database") != r.decl.database(ENVIRONMENT) or o.get("copies") != AS_DECLARED:
         return None
     if o.get("state") == REMOVABLE or (o.get("state") == "not-read"
                                        and o.get("instanceState") == "stopped"):
@@ -3023,7 +3029,7 @@ def environment_folder_lines(r):
         return []
     out = [ENVIRONMENT_FOLDER_LINE]
     if r.repository_database_components:
-        out.append(DATABASE_FOLDER_LINE % r.decl.database)
+        out.append(DATABASE_FOLDER_LINE % r.decl.database(ENVIRONMENT))
     if environment_closes(r):
         out.append(CLOSED_AT_ONCE_LINE)
     return out
@@ -3802,7 +3808,7 @@ def grants_lines(r):
     grants = o.get("grants")
     if not isinstance(grants, dict):
         return []
-    database = r.decl.database
+    database = r.decl.database(ENVIRONMENT)
     if grants.get("read") is False:
         if grants.get("why") in GRANTS_ADMIN_WHYS:
             return [GRANTS_NOT_READ_LINE % database, GRANTS_ADMIN_LINE]
@@ -3839,7 +3845,7 @@ def database_output(r, items):
     components = _row(items, "components")
     start = bool(state == "stopped" and row is not None and row[2] == "create"
                  and not (components is not None and components[1] == NEEDS_GO))
-    return {"name": d.database, "instanceState": state, "start": start,
+    return {"name": d.database(ENVIRONMENT), "instanceState": state, "start": start,
             "components": list(d.database_names)}
 
 
@@ -4077,7 +4083,7 @@ def leftover_lines(r):
     if result is not None:
         o = _out(result)
         if _failed(result):
-            out.append(DATABASE_UNREAD_LINE % d.database)
+            out.append(DATABASE_UNREAD_LINE % d.database(ENVIRONMENT))
         elif o.get("state") in (REMOVABLE, "not-read") and o.get("copies") != AS_DECLARED:
             out.append(COPIES_NOT_READY_LINE)
     for result in (r.images_listed, r.images_removal):
@@ -4241,7 +4247,7 @@ def database_off_lines(r):
         if c["database"] and x and x[0].get("database") is not True:
             out.append(ACCESS_FOLDER_LINE % c["name"])
     if r.repository_database_components and not d.database_components:
-        out.append(DATABASE_FOLDER_LINE % d.database)
+        out.append(DATABASE_FOLDER_LINE % d.database(ENVIRONMENT))
     return out
 
 
@@ -4519,11 +4525,11 @@ def pending(r, items):
     if database is not None and database[1] == SHARED_PLATFORM:
         add(pending_item("database", SHARED_HOW % ", ".join(r.decl.database_names)))
     if database is not None and database[1] == ATTENTION:
-        add(pending_item("database", GRANTS_ATTENTION_HOW % r.decl.database))
+        add(pending_item("database", GRANTS_ATTENTION_HOW % r.decl.database(ENVIRONMENT)))
     if database is not None and database[1] == GRANTS_NOT_READ:
         g = grants_judged(r) or {}
         add(pending_item("database", (GRANTS_ADMIN_HOW if g.get("why") in GRANTS_ADMIN_WHYS
-                                      else GRANTS_AGAIN_HOW) % r.decl.database))
+                                      else GRANTS_AGAIN_HOW) % r.decl.database(ENVIRONMENT)))
     return out
 
 

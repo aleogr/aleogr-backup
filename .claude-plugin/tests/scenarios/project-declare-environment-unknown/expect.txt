@@ -2,6 +2,6 @@ OUTPUT "status": "failed"
 # Nothing written: the components list is still the last key (a written cloud or environments would add a comma).
 FILE .aleogr/project.json ^  \]$
 OUTPUT_NOT "status": "(updated|created)"
-# A word of the prescribed sentence: dev is the only environment built yet.
-OUTPUT builds yet
+# The prescribed sentence: dev and hom are the only environments built yet.
+OUTPUT ^.environment=prd. is not an environment this tooling builds yet: .dev. and .hom. are the only ones\.$
 NOT_CALLED .

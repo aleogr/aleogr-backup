@@ -1,0 +1,6 @@
+# A tenant of hom is written in hom only; the tenants of dev stay as they are.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.hom\.tenants\.$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \}, "hom": \{ "tenants": \["globex"\] \} \}$
+OUTPUT "changes": \["environments\.hom\.tenants"\]
+NOT_CALLED .

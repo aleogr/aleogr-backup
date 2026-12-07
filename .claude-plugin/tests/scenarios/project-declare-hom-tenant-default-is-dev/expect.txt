@@ -1,0 +1,7 @@
+# With hom declared, today's command for a tenant of dev means the same: the tenant is
+# written in dev, and hom stays empty.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.dev\.tenants\.$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \}, "hom": \{\} \}$
+OUTPUT "changes": \["environments\.dev\.tenants"\]
+NOT_CALLED .

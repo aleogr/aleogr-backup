@@ -1,0 +1,9 @@
+# The address of a component holds in both environments: the project's address is not
+# taken from its component while hom has tenants, though dev has none. The sentence names
+# hom; nothing is written.
+OUTPUT "status": "failed"
+OUTPUT ^.address=component. would take the project's address from the component .web. while the environment .hom. has tenants: a tenant's address is under the project's; take the tenants out first \(.environment=hom tenant=<name> remove=yes.\)\.$
+FILE .aleogr/project.json ^    \{ "name": "web", "stack": "go", "path": "web", "version": "1\.27", "address": "project" \}$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{ "tenants": \["globex"\] \} \}$
+OUTPUT "changes": \[\]
+NOT_CALLED .

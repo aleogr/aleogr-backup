@@ -458,7 +458,10 @@ class TestDeclarationRules(unittest.TestCase):
         self.bad(d, "cloud.root")
         self.bad(dict(decl(), environments={"dev": {}}), "environments needs cloud")
         self.bad(dict(decl(environments=True), environments={}), "at least one key")
-        self.bad(dict(decl(environments=True), environments={"hom": {}}), "unknown key hom")
+        self.bad(dict(decl(environments=True), environments={"dev": {}, "prd": {}}),
+                 "unknown key prd")
+        self.bad(dict(decl(environments=True), environments={"hom": {}}),
+                 "environments.hom needs environments.dev")
         self.bad(dict(decl(environments=True), environments={"dev": {"x": 1}}),
                  "environments.dev has the unknown key x")
         self.bad(dict(decl(environments=True), name="ab"), "at least three")
@@ -697,7 +700,7 @@ class TestSteps(Base):
             "web/go.mod", "web/main.go", "web/main_test.go", "web/go.sum", "web/db.go",
             "web/db_test.go", "web/Dockerfile"])
         self.assertEqual(d.components_arg(), "api:services/api:go:1.27,web:web:go:1.27")
-        self.assertEqual(skill.Declaration(decl(name="my-app")).database, "my_app_dev")
+        self.assertEqual(skill.Declaration(decl(name="my-app")).database("dev"), "my_app_dev")
 
     def test_gh_failure_stops_everything(self):
         p, c = self.plan(decl(environments=True), {}, tools={"gh": "not-authenticated"})

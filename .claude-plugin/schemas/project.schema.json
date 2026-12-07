@@ -128,7 +128,7 @@
       }
     },
     "environments": {
-      "description": "The project's environments. Only dev is built yet; its value is an empty object, or one with tenants. A declaration with environments has cloud, and a name of at least 3 characters.",
+      "description": "The project's environments: dev, and hom beside it, written in that order (hom needs dev). Each value is an empty object, or one with tenants. A declaration with environments has cloud, and a name of at least 3 characters.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -146,8 +146,10 @@
               "items": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,29}$" }
             }
           }
-        }
-      }
+        },
+        "hom": { "$ref": "#/properties/environments/properties/dev" }
+      },
+      "dependentRequired": { "hom": ["dev"] }
     },
     "notes": { "type": "string" }
   },
@@ -189,6 +191,20 @@
       "if": {
         "required": ["environments"],
         "properties": { "environments": { "required": ["dev"], "properties": { "dev": { "required": ["tenants"] } } } }
+      },
+      "then": {
+        "required": ["components"],
+        "properties": {
+          "components": {
+            "contains": { "required": ["address"], "properties": { "address": { "const": "project" } } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["environments"],
+        "properties": { "environments": { "required": ["hom"], "properties": { "hom": { "required": ["tenants"] } } } }
       },
       "then": {
         "required": ["components"],

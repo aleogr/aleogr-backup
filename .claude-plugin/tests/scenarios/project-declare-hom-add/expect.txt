@@ -1,0 +1,9 @@
+# Stage 6.3a: environment=hom adds the second environment beside dev, empty, written after
+# it on the same line. Nothing else changes and nothing is run.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.hom\.$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .aleogr/project.json ^  "cloud": \{ "provider": "gcp", "region": "us-central1" \},$
+FILE .aleogr/project.json ^    \{ "name": "web", "stack": "go", "path": "web", "version": "1\.27", "address": "project" \}$
+OUTPUT "changes": \["environments\.hom"\]
+NOT_CALLED .

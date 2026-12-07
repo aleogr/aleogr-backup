@@ -3772,7 +3772,7 @@ class Apply(object):
         proposed = o.get("database")
         db = proposed
         if not (isinstance(db, str) and db in removing and db in self.remove_arg
-                and db == d.database and self.database_unused(p)):
+                and db == d.database("dev") and self.database_unused(p)):
             db = None
         if pid is None:
             # Nothing in a GCP project is asked for without its id.
@@ -4074,7 +4074,7 @@ class Apply(object):
                 out[c] = list(v)
         db = (o or {}).get("database")
         if not (isinstance(db, str) and db in removing and db in self.remove_arg
-                and db == d.database and self.database_unused(p)):
+                and db == d.database("dev") and self.database_unused(p)):
             db = None
         start = (o or {}).get("start") is True
         pieces = dict((c, out[c]) for c in removal_order(out))
@@ -4707,7 +4707,7 @@ class Apply(object):
         nothing is invoked then."""
         d = self.decl()
         R = self.carry["removal"]
-        if db != d.database or R["database"] != db or db not in (self.remove_arg or []) \
+        if db != d.database("dev") or R["database"] != db or db not in (self.remove_arg or []) \
                 or d.database_components or db == "postgres" or self.first is None \
                 or not self.database_unused(self.first):
             raise AssertionError("a database that is not to remove would be removed: %s"

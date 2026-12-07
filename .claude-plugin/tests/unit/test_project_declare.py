@@ -620,5 +620,188 @@ class TestFailures(Folder):
         return root
 
 
+
+# ---------------------------------------------------------------------------
+# Stage 6.3a: `hom` beside `dev`
+
+
+def hom_decl(dev=None, hom=None, components=None):
+    """A declaration with `dev` and `hom` (each with the tenants given) and the component
+    `web` with the project's address."""
+    d = decl([dict(WEB, address="project")] if components is None else components,
+             environments=True)
+    d["environments"] = {"dev": {"tenants": dev} if dev else {},
+                         "hom": {"tenants": hom} if hom else {}}
+    return d
+
+
+class TestHomRules(unittest.TestCase):
+    """check_declaration: `hom` only beside `dev`, `dev` first, and no `version` yet."""
+
+    def bad(self, data, words):
+        with self.assertRaises(skill.PP.Invalid) as e:
+            skill.PP.check_declaration(data, "1.26")
+        self.assertIn(words, str(e.exception))
+
+    def test_hom_beside_dev_is_valid(self):
+        skill.PP.check_declaration(hom_decl(["acme"], ["globex"]), "1.26")
+
+    def test_hom_alone_is_invalid(self):
+        d = hom_decl()
+        del d["environments"]["dev"]
+        self.bad(d, "environments.hom needs environments.dev")
+
+    def test_dev_is_written_first(self):
+        d = hom_decl()
+        d["environments"] = {"hom": {}, "dev": {}}
+        self.bad(d, "environments must have dev before hom")
+
+    def test_version_is_refused(self):
+        d = hom_decl()
+        d["environments"]["hom"]["version"] = "0123456789abcdef0123456789abcdef01234567"
+        self.bad(d, "environments.hom has the unknown key version")
+
+    def test_another_environment_is_refused(self):
+        d = hom_decl()
+        d["environments"]["prd"] = {}
+        self.bad(d, "environments has the unknown key prd")
+
+    def test_tenants_of_hom_need_the_project_s_address(self):
+        self.bad(hom_decl(hom=["globex"], components=[WEB]),
+                 "environments.hom has tenants, which need a component with the address "
+                 "project")
+
+    def test_the_database_of_an_environment(self):
+        d = skill.PP.Declaration(decl(name="my-app"))
+        self.assertEqual((d.database("dev"), d.database("hom")), ("my_app_dev", "my_app_hom"))
+
+    def test_the_example_with_hom_is_valid_and_canonical(self):
+        path = os.path.join(ROOT, "..", "..", "schemas", "examples", "with-hom.json")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        data = json.loads(text)
+        skill.PP.check_declaration(data, "1.26")
+        self.assertEqual(skill.canonical_text(skill.canonical(data)), text)
+        self.assertEqual(len(data["components"]), 2)
+        self.assertEqual(skill.PP.project_address_component(data), "web")
+        self.assertEqual([skill.PP.tenants(data, e) for e in ("dev", "hom")],
+                         [["acme"], ["globex"]])
+        self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, '
+                      '"hom": { "tenants": ["globex"] } }\n', text)
+
+
+class TestHom(Folder):
+    """project-declare by the table of stage 6.3a."""
+
+    def environments(self):
+        return json.loads(self.content())["environments"]
+
+    def updated(self, changes, **args):
+        r, _ = self.run_skill(**args)
+        self.assertEqual(r.status, "updated", r.lines)
+        self.assertEqual(r.block["outputs"]["changes"], changes)
+        return r
+
+    # environment=hom
+    def test_environment_hom_adds_it_after_dev(self):
+        self.put(decl([WEB], environments=True))
+        self.updated(["environments.hom"], environment="hom")
+        self.assertEqual(list(self.environments()), ["dev", "hom"])
+        self.assertEqual(self.environments(), {"dev": {}, "hom": {}})
+        self.assertIn('  "environments": { "dev": {}, "hom": {} }\n', self.content())
+
+    def test_environment_hom_needs_dev(self):
+        self.put(decl([WEB]))
+        self.failed(skill.HOM_NEEDS_DEV, environment="hom")
+        os.remove(PATH)
+        r = self.failed(name="demo", owner="example-org", description="Demo project",
+                        environment="hom")
+        self.assertEqual(r.lines, [skill.HOM_NEEDS_DEV])
+
+    def test_environment_hom_already_declared_changes_nothing(self):
+        text = self.put(skill.canonical_text(skill.canonical(hom_decl(["acme"], ["globex"]))))
+        r, ctx = self.run_skill(environment="hom")
+        self.assertEqual((r.status, ctx.files), ("unchanged", []))
+        self.assertEqual(self.content(), text)
+
+    # tenant= with environment=dev or hom
+    def test_a_tenant_goes_to_the_environment_named(self):
+        self.put(hom_decl())
+        self.updated(["environments.hom.tenants"], environment="hom", tenant="globex")
+        self.assertEqual(self.environments(), {"dev": {}, "hom": {"tenants": ["globex"]}})
+        self.updated(["environments.dev.tenants"], environment="dev", tenant="acme")
+        self.assertEqual(self.environments(), {"dev": {"tenants": ["acme"]},
+                                               "hom": {"tenants": ["globex"]}})
+        self.updated(["environments.hom.tenants"], environment="hom", tenant="globex",
+                     remove="yes")
+        self.assertEqual(self.environments(), {"dev": {"tenants": ["acme"]}, "hom": {}})
+
+    def test_a_tenant_of_hom_adds_hom_beside_dev(self):
+        self.put(decl([dict(WEB, address="project")], environments=True))
+        self.updated(["environments.hom"], environment="hom", tenant="globex")
+        self.assertEqual(self.environments(), {"dev": {}, "hom": {"tenants": ["globex"]}})
+
+    def test_the_limit_of_tenants_is_per_environment(self):
+        twenty = ["t%d" % i for i in range(skill.PP.MAX_TENANTS)]
+        self.put(hom_decl(dev=twenty))
+        self.updated(["environments.hom.tenants"], environment="hom", tenant="more")
+        self.put(hom_decl(hom=twenty))
+        self.failed(skill.TENANT_LIMIT % ("more", 21, "hom", 20), environment="hom",
+                    tenant="more")
+        self.updated(["environments.dev.tenants"], environment="dev", tenant="more")
+
+    def test_the_address_project_is_judged_per_environment(self):
+        self.put(hom_decl(components=[WEB]))
+        self.failed(skill.TENANT_NEEDS_ADDRESS % "globex", environment="hom", tenant="globex")
+        self.put(hom_decl(hom=["globex"]))
+        for value in ("component", "no"):
+            self.failed(skill.ADDRESS_HOLDS_TENANTS % (value, "web", "hom", "hom"),
+                        component="web", address=value)
+        self.put(hom_decl(dev=["acme"], hom=["globex"]))
+        self.failed(skill.ADDRESS_HOLDS_TENANTS % ("no", "web", "dev", "dev"),
+                    component="web", address="no")
+        # The last tenant of hom taken out with the address in the same call.
+        self.put(hom_decl(hom=["globex"]))
+        self.updated(["components.web", "environments.hom.tenants"], environment="hom",
+                     tenant="globex", remove="yes", component="web", address="component")
+
+    # environment=dev remove=yes while hom is declared
+    def test_dev_is_not_taken_out_before_hom(self):
+        self.put(hom_decl())
+        self.failed(skill.REMOVE_DEV_BEFORE_HOM, environment="dev", remove="yes")
+        self.assertEqual(skill.REMOVE_DEV_BEFORE_HOM,
+                         "The environment hom is declared: dev is not taken out before it.")
+
+    # environment=hom remove=yes
+    def test_hom_cannot_be_taken_out(self):
+        for d in (hom_decl(), decl([WEB], environments=True)):
+            self.put(d)
+            self.failed(skill.REMOVE_HOM, environment="hom", remove="yes")
+        self.assertEqual(skill.REMOVE_HOM,
+                         "The environment hom cannot be taken out by this version.")
+
+    # a component's remove=yes, address, public, database
+    def test_a_component_s_keys_hold_for_both_environments(self):
+        self.put(hom_decl(components=[WEB, dict(WEB, name="api", path="api")]))
+        r = self.updated(["components.api"], component="api", public="yes")
+        self.assertIn(skill.COMPONENT_PUBLIC_LINE % ("api", "api"), r.lines)
+        self.updated(["components.web"], component="web", database="yes")
+        self.updated(["components.web"], component="web", address="project")
+        self.updated(["components.api"], component="api", remove="yes")
+        self.assertEqual(self.environments(), {"dev": {}, "hom": {}})
+        self.put(hom_decl(hom=["globex"], components=[dict(WEB, address="project"),
+                                                       dict(WEB, name="api", path="api")]))
+        self.failed(skill.REMOVE_ADDRESS_HOLDER % ("web", "hom", "hom"), component="web",
+                    remove="yes")
+
+    def test_the_canonical_form_writes_dev_before_hom(self):
+        d = hom_decl(["acme"], ["globex"])
+        d["environments"] = {"hom": d["environments"]["hom"], "dev": d["environments"]["dev"]}
+        out = skill.canonical(d)
+        self.assertEqual(list(out["environments"]), ["dev", "hom"])
+        self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, '
+                      '"hom": { "tenants": ["globex"] } }\n', skill.canonical_text(out))
+
+
 if __name__ == "__main__":
     unittest.main()

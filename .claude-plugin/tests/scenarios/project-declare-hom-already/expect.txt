@@ -1,0 +1,6 @@
+# hom already declared: nothing changes, the file as it was.
+OUTPUT "status": "unchanged"
+OUTPUT is unchanged: no key changed\.$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+OUTPUT "changes": \[\]
+NOT_CALLED .
