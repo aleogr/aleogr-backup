@@ -938,6 +938,8 @@ class TestTheGuardedReads(unittest.TestCase):
                 self.assertEqual(common.read_refusal(cmd, DB_COMMAND), SQL_REFUSED)
 
     def test_execute_sql_with_any_other_text_is_refused_for_every_sql_skill(self):
+        # Stage 6.2b: four of these are now the guarded writes of one skill each, in one
+        # database each (GUARDED_WRITES); everywhere else they are refused as before.
         texts = ["SELECT 1", 'REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC',
                  'GRANT CONNECT, TEMPORARY ON DATABASE "demo_dev" TO "demo-web@%s.iam"' % P,
                  'GRANT CREATE ON SCHEMA public TO "demo-web@%s.iam"' % P,
@@ -945,14 +947,22 @@ class TestTheGuardedReads(unittest.TestCase):
                  "DROP DATABASE demo_dev", "@statements.sql",
                  common.SQL_READ_DATABASES + "; SELECT 1"]
         root = os.path.join(PLUGINS, DB_COMMAND)
+        accepted = {
+            ("gcp-cloud-sql_database-create", texts[1], "--database=postgres"),
+            ("gcp-cloud-sql_access-grant", texts[2], "--database=postgres"),
+            ("gcp-cloud-sql_access-grant", texts[3], "--database=demo_dev"),
+            ("gcp-cloud-sql_access-remove", texts[4], "--database=demo_dev"),
+        }
         for skill in SQL_SKILLS:
             self.assertIn(skill, common.WRITE_SHAPES)
             for text in texts:
                 for base in (READ_DATABASES, READ_SCHEMA):
                     cmd = with_sql(base, text)
                     with self.subTest(skill=skill, text=text, database=base[6]):
+                        own = (skill, text, base[6]) in accepted
                         self.assertEqual(common.write_refusal(skill, cmd, root=root,
-                                                              plugin=DB_COMMAND), SQL_REFUSED)
+                                                              plugin=DB_COMMAND),
+                                         None if own else SQL_REFUSED)
                         self.assertEqual(common.always_refused(cmd, skill), SQL_REFUSED)
                         self.assertEqual(common.read_refusal(cmd, DB_COMMAND), SQL_REFUSED)
             # And the two reads themselves are no write of it.
@@ -1087,6 +1097,315 @@ class TestTheGuardedReads(unittest.TestCase):
                         self.assertEqual(ran, [])
             finally:
                 shutil.rmtree(top, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Stage 6.2b: the five SQL writes (GUARDED_WRITES), each in one exact shape, for its one
+# skill and through the writing runner only. Everywhere else they are refused as
+# `execute-sql` always is.
+
+W_DB = "pilot_dev"
+W_USER = "pilot-web@aleogr-dev-pilot-ab12.iam"
+CLOSE = common.sql_write_command(S, "aleogr-shared", "postgres", common.sql_close_text(W_DB))
+GRANT_DATABASE = common.sql_write_command(S, "aleogr-shared", "postgres",
+                                          common.sql_grant_database_text(W_DB, W_USER))
+GRANT_SCHEMA = common.sql_write_command(S, "aleogr-shared", W_DB,
+                                        common.sql_grant_schema_text(W_USER))
+REVOKE_DATABASE = common.sql_write_command(S, "aleogr-shared", "postgres",
+                                           common.sql_revoke_database_text(W_DB, W_USER))
+REVOKE_SCHEMA = common.sql_write_command(S, "aleogr-shared", W_DB,
+                                         common.sql_revoke_schema_text(W_USER))
+SQL_WRITES = [
+    ("gcp-cloud-sql_database-create", CLOSE),
+    ("gcp-cloud-sql_access-grant", GRANT_DATABASE),
+    ("gcp-cloud-sql_access-grant", GRANT_SCHEMA),
+    ("gcp-cloud-sql_access-remove", REVOKE_DATABASE),
+    ("gcp-cloud-sql_access-remove", REVOKE_SCHEMA),
+]
+DB_ROOT = os.path.join(PLUGINS, DB_COMMAND)
+
+
+def sql_write_refusal(skill, cmd):
+    return common.write_refusal(skill, cmd, root=DB_ROOT, plugin=DB_COMMAND)
+
+
+def write_neighbours(argv):
+    """The SQL write `argv` in shapes that are not it, each with its name."""
+    text = argv[-1][len("--sql="):]
+    project, database, account, fmt, sql = argv[5:10]
+    on_system = database == "--database=postgres"
+    return [
+        ("one character more", with_sql(argv, text + " ")),
+        ("one character more, a letter", with_sql(argv, text + "x")),
+        ("one character less", with_sql(argv, text[:-1])),
+        ("a second statement", with_sql(argv, text + "; DROP DATABASE pilot_dev")),
+        ("a final semicolon", with_sql(argv, text + ";")),
+        ("a statement before", with_sql(argv, "SELECT 1; " + text)),
+        ("a text read from a file", with_sql(argv, "@" + text)),
+        ("a file", with_sql(argv, "@statements.sql")),
+        ("a line more", with_sql(argv, text + "\nDROP DATABASE pilot_dev")),
+        ("another case", with_sql(argv, text.lower())),
+        ("--sql twice", argv + [sql]),
+        ("--sql twice, another text last", argv + ["--sql=SELECT 1"]),
+        ("--sql twice, another text first", argv[:9] + ["--sql=SELECT 1", sql]),
+        ("the flag apart from its value", argv[:9] + ["--sql", text]),
+        ("the text before the database", argv[:6] + [sql, account, fmt, database]),
+        ("the project last", argv[:5] + [database, account, fmt, sql, project]),
+        ("the account before the database", argv[:6] + [account, database, fmt, sql]),
+        ("the format last", argv[:8] + [sql, fmt]),
+        ("beta first", argv[:1] + ["beta"] + argv[1:]),
+        ("alpha first", argv[:1] + ["alpha"] + argv[1:]),
+        ("a built-in user", argv[:9] + ["--user=postgres"] + argv[9:]),
+        ("a built-in user, last", argv + ["--user=postgres"]),
+        ("a built-in user for the account", argv[:7] + ["--user=postgres"] + argv[8:]),
+        ("another account's id",
+         argv[:7] + ["--impersonate-service-account=aleogr-shared-sql-switch@%s"
+                     ".iam.gserviceaccount.com" % S] + argv[8:]),
+        ("a component's account",
+         argv[:7] + ["--impersonate-service-account=pilot-web@aleogr-dev-pilot-ab12"
+                     ".iam.gserviceaccount.com"] + argv[8:]),
+        ("an account of another project than --project",
+         argv[:7] + ["--impersonate-service-account=aleogr-shared-sql-admin@%s"
+                     ".iam.gserviceaccount.com" % OTHER_SHARED] + argv[8:]),
+        ("another project than the account's",
+         argv[:5] + ["--project=" + OTHER_SHARED] + argv[6:]),
+        ("no impersonation", argv[:7] + argv[8:]),
+        ("no format", argv[:8] + argv[9:]),
+        ("another format", argv[:8] + ["--format=yaml"] + argv[9:]),
+        ("no database", argv[:6] + argv[7:]),
+        ("the database apart from its value",
+         argv[:6] + ["--database", database.split("=", 1)[1]] + argv[7:]),
+        ("another database for the text",
+         argv[:6] + ["--database=" + ("pilot_dev" if on_system else "postgres")] + argv[7:]),
+        ("template1", argv[:6] + ["--database=template1"] + argv[7:]),
+        ("a row limit", argv + ["--row-limit=1"]),
+        ("a word more", argv + ["x"]),
+        ("no instance", argv[:4] + argv[5:]),
+        ("a flag before the command", argv[:1] + [project] + argv[1:5] + argv[6:]),
+        ("another verb", argv[:3] + ["patch"] + argv[4:]),
+    ]
+
+
+class TestTheGuardedWrites(unittest.TestCase):
+    def test_the_five_shapes_are_three_skills_only(self):
+        self.assertEqual(sorted(common.GUARDED_WRITES),
+                         ["gcp-cloud-sql_access-grant", "gcp-cloud-sql_access-remove",
+                          "gcp-cloud-sql_database-create"])
+        self.assertEqual([len(common.GUARDED_WRITES[s]) for s in sorted(common.GUARDED_WRITES)],
+                         [2, 2, 1])
+        # They are not in WRITE_SHAPES: that one has no `execute-sql`.
+        for skill, shapes in common.WRITE_SHAPES.items():
+            for shape in shapes:
+                self.assertNotIn("execute-sql", [x for x in (
+                    shape.items if isinstance(shape, common._Shape) else shape)
+                    if isinstance(x, str)], skill)
+
+    def test_each_write_passes_for_its_skill(self):
+        for skill, cmd in SQL_WRITES:
+            with self.subTest(skill=skill, cmd=cmd[-1]):
+                self.assertIsNone(sql_write_refusal(skill, cmd))
+                self.assertIsNone(common.write_refusal(skill, cmd))
+                self.assertTrue(common.is_write_allowed(skill, cmd))
+
+    def test_each_write_is_refused_everywhere_else(self):
+        skills = sorted(set(common.WRITE_SHAPES) | set(common.GUARDED_WRITES)) + [
+            "project-apply", "platform-apply", "gcp-cloud-sql_database-describe", None, ""]
+        for skill, cmd in SQL_WRITES:
+            for other in skills:
+                if other == skill:
+                    continue
+                with self.subTest(skill=other, cmd=cmd[-1]):
+                    self.assertEqual(sql_write_refusal(other, cmd), SQL_REFUSED)
+            self.assertEqual(common.always_refused(cmd), SQL_REFUSED)
+            self.assertEqual(common.always_refused(cmd, skill), SQL_REFUSED)
+            for plugin in (DB_COMMAND, None) + OTHER_COMMANDS:
+                self.assertEqual(common.read_refusal(cmd, plugin), SQL_REFUSED)
+                self.assertIsNotNone(common.read_use_refusal(cmd, plugin))
+
+    def test_each_write_in_another_shape_is_refused(self):
+        for skill, argv in SQL_WRITES:
+            names = [n for n, _cmd in write_neighbours(argv)]
+            self.assertEqual(len(names), len(set(names)))
+            for name, cmd in write_neighbours(argv):
+                with self.subTest(skill=skill, text=argv[-1], what=name):
+                    self.assertNotEqual(cmd, argv)
+                    for any_skill in sorted(common.GUARDED_WRITES) + [None]:
+                        self.assertIsNotNone(sql_write_refusal(any_skill, cmd))
+                    self.assertIsNotNone(common.always_refused(cmd, skill))
+                    self.assertIsNotNone(common.read_refusal(cmd, DB_COMMAND))
+
+    def test_the_database_s_statements_in_postgres_and_the_schema_s_in_the_database(self):
+        moved = [
+            ("gcp-cloud-sql_database-create", CLOSE[:6] + ["--database=pilot_dev"] + CLOSE[7:]),
+            ("gcp-cloud-sql_access-grant",
+             GRANT_DATABASE[:6] + ["--database=pilot_dev"] + GRANT_DATABASE[7:]),
+            ("gcp-cloud-sql_access-grant",
+             GRANT_SCHEMA[:6] + ["--database=postgres"] + GRANT_SCHEMA[7:]),
+            ("gcp-cloud-sql_access-remove",
+             REVOKE_DATABASE[:6] + ["--database=pilot_dev"] + REVOKE_DATABASE[7:]),
+            ("gcp-cloud-sql_access-remove",
+             REVOKE_SCHEMA[:6] + ["--database=postgres"] + REVOKE_SCHEMA[7:]),
+        ]
+        for skill, cmd in moved:
+            with self.subTest(skill=skill, cmd=cmd[6]):
+                self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+
+    def test_the_names(self):
+        bad_dbs = ['pilot"_dev', "pilot _dev", "Pilot_dev", "pilot_DEV", "pilot_test",
+                   "pilot", "postgres", "template1", "_dev", "pilot_dev x", ""]
+        bad_users = [
+            'pilot-web"@aleogr-dev-pilot-ab12.iam', "pilot-web @aleogr-dev-pilot-ab12.iam",
+            "Pilot-web@aleogr-dev-pilot-ab12.iam", "pilot-web@aleogr-dev-pilot-AB12.iam",
+            # a user of another project, of another environment, of a project whose name
+            # only begins the same
+            "other-admin@aleogr-dev-other-abcd.iam", "pilot-web@aleogr-hom-pilot-ab12.iam",
+            "pilot-web@aleogr-prd-pilot-ab12.iam", "pilot-x-web@aleogr-dev-pilot-x-ab12.iam",
+            "pilot-web@aleogr-dev-pilot-x-ab12.iam",
+            # the platform's two accounts, in the shared project or written as a project's
+            "aleogr-shared-sql-admin@%s.iam" % S, "aleogr-shared-sql-switch@%s.iam" % S,
+            "aleogr-shared-sql-admin@aleogr-dev-pilot-ab12.iam",
+            # a user of a project's id that is not a component's
+            "other-web@aleogr-dev-pilot-ab12.iam", "postgres", "PUBLIC", "cloudsqlsuperuser",
+            "pilot-web@aleogr-dev-pilot-ab12.iam.gserviceaccount.com",
+            "pilot-web@aleogr-shared-zz99.iam", "pilot-web@example.com", "",
+        ]
+        builders = [
+            ("gcp-cloud-sql_database-create", "postgres",
+             lambda db, user: common.sql_close_text(db)),
+            ("gcp-cloud-sql_access-grant", "postgres", common.sql_grant_database_text),
+            ("gcp-cloud-sql_access-grant", None,
+             lambda db, user: common.sql_grant_schema_text(user)),
+            ("gcp-cloud-sql_access-remove", "postgres", common.sql_revoke_database_text),
+            ("gcp-cloud-sql_access-remove", None,
+             lambda db, user: common.sql_revoke_schema_text(user)),
+        ]
+        for skill, runs_in, build in builders:
+            # The good names pass, on every environment.
+            for env in ("dev", "hom", "prd"):
+                db, user = "pilot_" + env, "pilot-web@aleogr-%s-pilot-ab12.iam" % env
+                cmd = common.sql_write_command(S, "aleogr-shared", runs_in or db,
+                                               build(db, user))
+                self.assertIsNone(sql_write_refusal(skill, cmd), cmd[-1])
+            # A project's `-` is `_` in its database.
+            cmd = common.sql_write_command(
+                S, "aleogr-shared", runs_in or "my_app_dev",
+                build("my_app_dev", "my-app-api@aleogr-dev-my-app-zz00.iam"))
+            self.assertIsNone(sql_write_refusal(skill, cmd), cmd[-1])
+            for db in bad_dbs:
+                cmd = common.sql_write_command(S, "aleogr-shared", runs_in or db,
+                                               build(db, W_USER))
+                with self.subTest(skill=skill, db=db):
+                    self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+            if build(W_DB, "x") == build(W_DB, "y"):
+                continue
+            for user in bad_users:
+                cmd = common.sql_write_command(S, "aleogr-shared", runs_in or W_DB,
+                                               build(W_DB, user))
+                with self.subTest(skill=skill, user=user):
+                    self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+
+    def test_a_platform_account_is_refused_even_as_a_component_s(self):
+        # A project named `aleogr`: the administrator's and the switch's ids would start
+        # with `aleogr-`; they are still not a component's user.
+        for local in common.SQL_PLATFORM_IDS:
+            user = "%s@aleogr-dev-aleogr-ab12.iam" % local
+            for skill, runs_in, text in (
+                    ("gcp-cloud-sql_access-grant", "postgres",
+                     common.sql_grant_database_text("aleogr_dev", user)),
+                    ("gcp-cloud-sql_access-grant", "aleogr_dev",
+                     common.sql_grant_schema_text(user)),
+                    ("gcp-cloud-sql_access-remove", "postgres",
+                     common.sql_revoke_database_text("aleogr_dev", user)),
+                    ("gcp-cloud-sql_access-remove", "aleogr_dev",
+                     common.sql_revoke_schema_text(user))):
+                cmd = common.sql_write_command(S, "aleogr-shared", runs_in, text)
+                with self.subTest(skill=skill, text=text):
+                    self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+        user = "aleogr-web@aleogr-dev-aleogr-ab12.iam"
+        cmd = common.sql_write_command(S, "aleogr-shared", "aleogr_dev",
+                                       common.sql_grant_schema_text(user))
+        self.assertIsNone(sql_write_refusal("gcp-cloud-sql_access-grant", cmd))
+
+    def test_no_other_statement(self):
+        u = '"%s"' % W_USER
+        on_db = [
+            # GRANT with any other privilege, ALL, WITH GRANT OPTION, TO PUBLIC
+            'GRANT CONNECT ON DATABASE "pilot_dev" TO ' + u,
+            'GRANT TEMPORARY ON DATABASE "pilot_dev" TO ' + u,
+            'GRANT CREATE ON DATABASE "pilot_dev" TO ' + u,
+            'GRANT CONNECT, TEMPORARY, CREATE ON DATABASE "pilot_dev" TO ' + u,
+            'GRANT ALL ON DATABASE "pilot_dev" TO ' + u,
+            'GRANT ALL PRIVILEGES ON DATABASE "pilot_dev" TO ' + u,
+            'GRANT CONNECT, TEMPORARY ON DATABASE "pilot_dev" TO ' + u + " WITH GRANT OPTION",
+            'GRANT CONNECT, TEMPORARY ON DATABASE "pilot_dev" TO PUBLIC',
+            'GRANT CONNECT, TEMPORARY ON DATABASE "pilot_dev" TO "PUBLIC"',
+            'GRANT CONNECT, TEMPORARY ON DATABASE pilot_dev TO ' + u,
+            'GRANT cloudsqlsuperuser TO ' + u,
+            # REVOKE ... FROM PUBLIC for the removal, the other REVOKE for the close
+            'REVOKE CONNECT ON DATABASE "pilot_dev" FROM PUBLIC',
+            'REVOKE ALL ON DATABASE "pilot_dev" FROM PUBLIC CASCADE',
+            'REVOKE ALL ON DATABASE "pilot_dev" FROM ' + u + " CASCADE",
+            'REVOKE ALL ON DATABASE "pilot_dev" FROM "cloudsqlsuperuser"',
+            # what no skill writes
+            "DROP DATABASE pilot_dev", 'DROP DATABASE "pilot_dev"', "DROP ROLE " + u,
+            'ALTER DATABASE "pilot_dev" OWNER TO ' + u, "ALTER ROLE " + u + " SUPERUSER",
+            "CREATE ROLE " + u, 'CREATE DATABASE "pilot_dev"', "SET ROLE cloudsqlsuperuser",
+            "SET ROLE " + u, "SELECT 1", "",
+        ]
+        on_schema = [
+            "GRANT USAGE ON SCHEMA public TO " + u,
+            "GRANT ALL ON SCHEMA public TO " + u,
+            "GRANT CREATE, USAGE ON SCHEMA public TO " + u,
+            "GRANT CREATE ON SCHEMA public TO " + u + " WITH GRANT OPTION",
+            "GRANT CREATE ON SCHEMA public TO PUBLIC",
+            "GRANT CREATE ON SCHEMA other TO " + u,
+            'GRANT CREATE ON SCHEMA "public" TO ' + u,
+            "REVOKE ALL ON SCHEMA public FROM PUBLIC",
+            "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+            "REVOKE ALL ON SCHEMA public FROM " + u + " CASCADE",
+            "DROP SCHEMA public CASCADE", "DROP TABLE demo", "ALTER SCHEMA public OWNER TO " + u,
+            "CREATE TABLE demo (x int)", "SET ROLE cloudsqlsuperuser", "SELECT 1",
+        ]
+        skills = sorted(set(common.WRITE_SHAPES) | set(common.GUARDED_WRITES))
+        for database, texts in (("postgres", on_db + on_schema), (W_DB, on_db + on_schema)):
+            for text in texts:
+                cmd = common.sql_write_command(S, "aleogr-shared", database, text)
+                for skill in skills + [None]:
+                    with self.subTest(skill=skill, database=database, text=text):
+                        self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+
+    def test_the_two_reads_of_6_2b_pass_and_those_of_6_2a_are_refused(self):
+        self.assertIn("a.is_grantable AS grantable", common.SQL_READ_DATABASES)
+        self.assertIn("a.is_grantable AS grantable", common.SQL_READ_SCHEMA)
+        self.assertIsNone(common.read_refusal(READ_DATABASES, DB_COMMAND))
+        self.assertIsNone(common.read_refusal(READ_SCHEMA, DB_COMMAND))
+        old_databases = common.SQL_READ_DATABASES.replace("a.is_grantable AS grantable, ", "")
+        old_schema = common.SQL_READ_SCHEMA.replace(", a.is_grantable AS grantable", "")
+        self.assertNotEqual(old_databases, common.SQL_READ_DATABASES)
+        self.assertNotEqual(old_schema, common.SQL_READ_SCHEMA)
+        for cmd in (with_sql(READ_DATABASES, old_databases), with_sql(READ_SCHEMA, old_schema)):
+            with self.subTest(cmd=cmd[-1]):
+                self.assertEqual(common.read_refusal(cmd, DB_COMMAND), SQL_REFUSED)
+                for skill in sorted(common.GUARDED_WRITES):
+                    self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+        # And a read is no write of any skill.
+        for skill in sorted(common.GUARDED_WRITES):
+            for cmd in (READ_DATABASES, READ_SCHEMA):
+                self.assertEqual(sql_write_refusal(skill, cmd), SQL_REFUSED)
+
+    def test_a_write_runs_only_through_the_writing_runner_of_its_skill(self):
+        with StandIns() as s:
+            for skill, cmd in SQL_WRITES:
+                other = ("gcp-cloud-sql_access-remove" if skill != "gcp-cloud-sql_access-remove"
+                         else "gcp-cloud-sql_access-grant")
+                err = io.StringIO()
+                with self.assertRaises(common.WriteRefused):
+                    common.run_write(other, cmd, stream=err)
+                self.assertEqual(err.getvalue(), "")
+            self.assertEqual(s.ran(), [])
+            for skill, cmd in SQL_WRITES:
+                common.run_write(skill, cmd, stream=io.StringIO())
+            self.assertEqual(len(s.ran()), 5)
 
 
 if __name__ == "__main__":

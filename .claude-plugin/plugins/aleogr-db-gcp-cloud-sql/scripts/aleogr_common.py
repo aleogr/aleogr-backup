@@ -18,7 +18,8 @@ It holds what every command needs and nothing of a skill's own rules:
 - the reads that only one plugin's command may run (`PLUGIN_READS`), the three guarded
   reads of the db plugin's command (`GUARDED_READS`: the two SQL reads of the Data API,
   whose answer only `sql_answer` reads, and the list of the administrator's keys), the
-  read whose
+  five SQL writes, each for its one skill (`GUARDED_WRITES`, whose answer only
+  `sql_done` reads), the read whose
   output is kept hidden and never as text (ctx.read_secret, for the key of the DNS
   provider), and the one standard input a command may be given, which the runner builds
   itself from that hidden key (`bearer=`: one line, the header that carries the key);
@@ -1298,7 +1299,7 @@ def sql_admin_user(shared):
 
 # The database every instance has, which holds nothing: the first read runs in it.
 SQL_SYSTEM_DATABASE = "postgres"
-# The two reads, the only SQL the tooling runs in this part. Each is one constant text,
+# The two reads, the only SQL the tooling reads with. Each is one constant text,
 # the same for every project (the command filters the rows it gets): no name ever
 # reaches a read's SQL. One statement each: no `;`, and never a text that starts with
 # `@` (`--sql` would run several statements, or read them from a file).
@@ -1308,7 +1309,7 @@ SQL_SYSTEM_DATABASE = "postgres"
 SQL_READ_DATABASES = (
     "SELECT d.datname AS database, pg_get_userbyid(d.datdba) AS owner, "
     "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, "
-    "a.privilege_type AS privilege, "
+    "a.privilege_type AS privilege, a.is_grantable AS grantable, "
     "pg_has_role(current_user, 'cloudsqlsuperuser', 'member') AS admin "
     "FROM pg_database d "
     "CROSS JOIN LATERAL aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a "
@@ -1318,7 +1319,7 @@ SQL_READ_DATABASES = (
 SQL_READ_SCHEMA = (
     "SELECT n.nspname AS schema, pg_get_userbyid(n.nspowner) AS owner, "
     "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, "
-    "a.privilege_type AS privilege "
+    "a.privilege_type AS privilege, a.is_grantable AS grantable "
     "FROM pg_namespace n "
     "CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a "
     "WHERE n.nspname = 'public' "
@@ -1337,6 +1338,49 @@ def sql_read_command(shared, instance, database, text):
 _SQL_READ_CHECK = _agree(_SAME_PROJECT,
                          _project_of(_flag("--impersonate-service-account")),
                          _flag("--project"))
+
+
+# Stage 6.2b: the five writes, the only SQL the tooling writes. Each is one statement
+# in one exact shape (GUARDED_WRITES, below, for its one skill): the database and the
+# user are put in between double quotes, and are checked by the allowlist whole (a
+# database `<project>_<environment>`, a user `<project>-<component>@<project id>.iam`
+# of that same project and environment): neither can hold a quote, a space or a `;`.
+# A statement on a database runs in SQL_SYSTEM_DATABASE; one on the schema `public`,
+# in the project's database itself.
+
+def sql_close_text(db):
+    """gcp-cloud-sql_database-create: nobody but who is granted connects to `db`."""
+    return 'REVOKE ALL ON DATABASE "%s" FROM PUBLIC' % db
+
+
+def sql_grant_database_text(db, user):
+    """gcp-cloud-sql_access-grant: `user` may connect to `db` and make temporary
+    tables in it."""
+    return 'GRANT CONNECT, TEMPORARY ON DATABASE "%s" TO "%s"' % (db, user)
+
+
+def sql_grant_schema_text(user):
+    """gcp-cloud-sql_access-grant, run in the database: `user` may create tables in its
+    schema `public`."""
+    return 'GRANT CREATE ON SCHEMA public TO "%s"' % user
+
+
+def sql_revoke_database_text(db, user):
+    """gcp-cloud-sql_access-remove: what `user` holds on `db` is taken back."""
+    return 'REVOKE ALL ON DATABASE "%s" FROM "%s"' % (db, user)
+
+
+def sql_revoke_schema_text(user):
+    """gcp-cloud-sql_access-remove, run in the database: what `user` holds on its
+    schema `public` is taken back."""
+    return 'REVOKE ALL ON SCHEMA public FROM "%s"' % user
+
+
+def sql_write_command(shared, instance, database, text):
+    """The command of one SQL write, run as the administrator, in the same words as
+    sql_read_command's. It is a write only as one of the shapes of GUARDED_WRITES of
+    the skill that runs it, whole; its answer is read by sql_done only."""
+    return sql_read_command(shared, instance, database, text)
 
 WRITE_SHAPES.update({
     # aleogr-db-gcp-cloud-sql
@@ -1855,9 +1899,9 @@ def _gcloud_refused(rest):
       (REMOVALS), not of this function;
     - `execute-sql` anywhere among the words (`sql instances execute-sql`: SQL run
       inside the shared instance through the Data API, wherever flags written with
-      their values apart push the word): no skill writes with it; the
-      two reads of the db plugin's command are exceptions of read_refusal
-      (GUARDED_READS), not of this function;
+      their values apart push the word): the two reads of the db plugin's command
+      are exceptions of read_refusal (GUARDED_READS), and its five writes, each for
+      its one skill, of write_refusal (GUARDED_WRITES), not of this function;
     - `remove-iam-policy-binding`, except with exactly one `--member`, `allUsers` or
       `allAuthenticatedUsers` (the security pass of gcp_deploy-setup, which only closes
       a service that is open to everyone); the one removal of a person, of
@@ -1875,7 +1919,8 @@ def _gcloud_refused(rest):
     - `gcloud auth` other than `auth list`, `gcloud config` other than `config
       get-value`, `gcloud iam service-accounts keys` (anything; the list of the keys of
       the platform's database administrator is an exception of read_refusal,
-      GUARDED_READS, as is the impersonation of that account by the two SQL reads);
+      GUARDED_READS, as is the impersonation of that account by the two SQL reads,
+      and by the five SQL writes of GUARDED_WRITES);
     - `--force-override` (it moves a domain mapping from another service);
     - `domain-mappings` with any verb but `describe`, `list` and `create` (`update`,
       `delete`): a mapping is created and never changed; it is removed only by the one
@@ -2113,6 +2158,89 @@ GUARDED_READS = {
                                 _flag("--project"))),
         ],
     },
+}
+
+# GUARDED_WRITES = {"<skill>": [shapes]}: writes that hold what _gcloud_refused refuses
+# for every skill (`execute-sql`, an impersonation), and that one skill may still run,
+# each in one exact shape. write_refusal looks at them first, for the skill that writes
+# only, each matched whole (_match_shape); it changes nothing else. With no skill, for
+# every other skill, in any other shape, as a read (read_refusal) and by always_refused,
+# the same command is refused as it always was.
+#
+# Stage 6.2b, the five SQL writes of the db plugin (sql_write_command, with the texts
+# of sql_close_text and the four after it; their answer is read by sql_done only):
+# `sql instances execute-sql <instance> --project=<shared> --database=<postgres | db>
+# --impersonate-service-account=<the administrator> --format=json --sql=<text>`, the
+# text matched whole. The checks (_sql_write_check): the administrator's project is
+# `--project`; in the four that name a user, the user's project and environment are
+# the database's (`<project>` with `-` as `_`, then `_<environment>`; for the schema's
+# two, the database of `--database`), its id starts with `<project>-` and is not one of
+# SQL_PLATFORM_IDS. So a grant never crosses two projects, whatever the skill computed.
+_SQL_USER = (_SA_ID + "@aleogr-(?:dev|hom|prd)-" + _PROJECT_NAME + r"-[a-z0-9]{4}\.iam")
+_SQL_USER_PARTS = re.compile("(" + _SA_ID + ")@aleogr-(dev|hom|prd)-(" + _PROJECT_NAME
+                             + r")-[a-z0-9]{4}\.iam")
+# Each text, the database and the user as named groups.
+_SQL_CLOSE = 'REVOKE ALL ON DATABASE "(?P<db>' + _DATABASE + ')" FROM PUBLIC'
+_SQL_GRANT_DATABASE = ('GRANT CONNECT, TEMPORARY ON DATABASE "(?P<db>' + _DATABASE
+                       + ')" TO "(?P<user>' + _SQL_USER + ')"')
+_SQL_GRANT_SCHEMA = 'GRANT CREATE ON SCHEMA public TO "(?P<user>' + _SQL_USER + ')"'
+_SQL_REVOKE_DATABASE = ('REVOKE ALL ON DATABASE "(?P<db>' + _DATABASE
+                        + ')" FROM "(?P<user>' + _SQL_USER + ')"')
+_SQL_REVOKE_SCHEMA = 'REVOKE ALL ON SCHEMA public FROM "(?P<user>' + _SQL_USER + ')"'
+
+
+def _sql_write_check(text_re):
+    """The check of one SQL write whose text is `text_re`: the administrator's project
+    is `--project`; and, when the text names a user, the user is a component's of the
+    project and environment of the database (the text's, or else `--database`'s)."""
+    pattern = re.compile(text_re)
+
+    def check(args):
+        why = _SQL_READ_CHECK(args)
+        if why:
+            return why
+        m = pattern.fullmatch(_flag_value(args, "--sql") or "")
+        if m is None:
+            return "the text is not the statement of this shape"
+        names = m.groupdict()
+        if names.get("user") is None:
+            return None
+        user = _SQL_USER_PARTS.fullmatch(names["user"])
+        if user is None:
+            return "the user is not a component's"
+        local, environment, project = user.groups()
+        database = names.get("db") or _flag_value(args, "--database")
+        if database != "%s_%s" % (project.replace("-", "_"), environment):
+            return "the user is not of the database's project and environment"
+        if not local.startswith(project + "-"):
+            return "the user is not <project>-<component> of its project"
+        if local in SQL_PLATFORM_IDS:
+            return "the user is the platform's own, not a component's"
+        return None
+    return check
+
+
+def _sql_write_shape(database, text_re):
+    return _Shape("sql", "instances", "execute-sql", INSTANCE_ARG, PROJECT_FLAG, database,
+                  _F("--impersonate-service-account", _SQL_ADMIN_SA, "the administrator"),
+                  "--format=json", _F("--sql", text_re, "statement"),
+                  check=_sql_write_check(text_re))
+
+
+_SQL_ON_SYSTEM = "--database=" + SQL_SYSTEM_DATABASE
+_SQL_ON_PROJECT = _F("--database", _DATABASE, "database")
+GUARDED_WRITES = {
+    "gcp-cloud-sql_database-create": [
+        _sql_write_shape(_SQL_ON_SYSTEM, _SQL_CLOSE),
+    ],
+    "gcp-cloud-sql_access-grant": [
+        _sql_write_shape(_SQL_ON_SYSTEM, _SQL_GRANT_DATABASE),
+        _sql_write_shape(_SQL_ON_PROJECT, _SQL_GRANT_SCHEMA),
+    ],
+    "gcp-cloud-sql_access-remove": [
+        _sql_write_shape(_SQL_ON_SYSTEM, _SQL_REVOKE_DATABASE),
+        _sql_write_shape(_SQL_ON_PROJECT, _SQL_REVOKE_SCHEMA),
+    ],
 }
 
 # The one record the tooling makes for an address, and never changes (it is removed
@@ -2599,8 +2727,19 @@ def write_refusal(skill, argv, root=None, temp=None, plugin=None, bearer=None):
     `temp` the temporary folder of write_temp_file (system_temp_dir() when None);
     `plugin` the running command (a tool of PLUGIN_TOOLS is refused in any other);
     `bearer` the hidden key the command is given on its standard input (a `curl` shape
-    is refused without it, any other tool with it)."""
+    is refused without it, any other tool with it).
+
+    Before anything else, the shapes of GUARDED_WRITES of that skill are looked at: a
+    command that is one of them, whole, is a write of that skill, though it holds what
+    _gcloud_refused refuses everywhere else (`execute-sql`, an impersonation). For
+    every other skill, with no skill, and in any other shape, it is refused below as it
+    always was."""
     argv = _plain(argv)
+    guarded = GUARDED_WRITES.get(skill) if isinstance(skill, str) else None
+    if argv and guarded and _tool_name(argv[0]) == "gcloud":
+        for shape in guarded:
+            if _match_shape(shape, list(argv[1:]), {}) is None:
+                return _input_refusal(argv, bearer)
     why = always_refused(argv, skill)
     if why:
         return why
@@ -2703,7 +2842,7 @@ SQL_WHYS = (
     "user",  # the administrator is not a database user of the instance
     "database",  # the database does not exist
     "refused",  # the administrator may not connect to the database
-    "statement",  # PostgreSQL refused the statement, or it did not answer as a read does
+    "statement",  # PostgreSQL refused the statement, or it did not answer as it should
     "unreadable",  # anything else
 )
 # What fails before a statement runs: exit not 0, one `ERROR:` line and no JSON.
@@ -2793,6 +2932,43 @@ def sql_answer(completed):
     if rows is None:
         return None, "unreadable"
     return rows, None
+
+
+def sql_done(completed):
+    """Read the answer of a SQL write (the Completed of sql_write_command's command):
+    `(True, None)` when the statement ran, or `(False, why)` with `why` one of SQL_WHYS.
+
+    A command that failed is told by the words of its error, as by sql_answer. One that
+    exited 0 is done only when its standard output (the impersonation's warning is on
+    the error output) is JSON with no `status`, every message `INFO` (a `GRANT` that
+    granted nothing says so in a `WARNING`), and exactly one entry in `results`, that
+    entry with no `rows` and no `status` of its own (a write's empty entry `{}`);
+    anything else that exited 0 is `statement`. Nothing of what the command printed is
+    returned. Whether the grant is there is the read's after it, not this answer's."""
+    code, out, err = completed[0], completed[1] or "", completed[2] or ""
+    if code != 0:
+        text = out + "\n" + err
+        for pattern, why in _SQL_FAILURES:
+            if pattern.search(text):
+                return False, why
+        return False, "unreadable"
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return False, "statement"
+    if not isinstance(doc, dict) or "status" in doc:
+        return False, "statement"
+    messages = doc.get("messages", [])
+    if not isinstance(messages, list) or any(
+            not isinstance(m, dict) or m.get("severity") != "INFO" for m in messages):
+        return False, "statement"
+    results = doc.get("results")
+    if not isinstance(results, list) or len(results) != 1:
+        return False, "statement"
+    entry = results[0]
+    if not isinstance(entry, dict) or "rows" in entry or "status" in entry:
+        return False, "statement"
+    return True, None
 
 
 class Hidden(object):

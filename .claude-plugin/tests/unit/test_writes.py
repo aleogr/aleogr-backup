@@ -586,6 +586,22 @@ BUCKET_WRITER = g("storage buckets add-iam-policy-binding %s --member=serviceAcc
 BUCKET_READER = g("storage buckets add-iam-policy-binding %s --member=serviceAccount:%s "
                   "--role=roles/storage.objectViewer --format=none" % (COPIES, SQL_SA))
 GCLOUD_ALLOWED["gcp-cloud-sql_access-remove"] = [ROLE_REMOVE, ROLE_REMOVE_2, USER_REMOVE]
+# Stage 6.2b: the five SQL writes (GUARDED_WRITES), run as the administrator.
+SQL_DB = "demo_dev"
+SQL_USER = "demo-web@%s.iam" % P
+SQL_CLOSE = common.sql_write_command(S, "aleogr-shared", "postgres",
+                                     common.sql_close_text(SQL_DB))
+SQL_GRANT_DATABASE = common.sql_write_command(S, "aleogr-shared", "postgres",
+                                              common.sql_grant_database_text(SQL_DB, SQL_USER))
+SQL_GRANT_SCHEMA = common.sql_write_command(S, "aleogr-shared", SQL_DB,
+                                            common.sql_grant_schema_text(SQL_USER))
+SQL_REVOKE_DATABASE = common.sql_write_command(S, "aleogr-shared", "postgres",
+                                               common.sql_revoke_database_text(SQL_DB, SQL_USER))
+SQL_REVOKE_SCHEMA = common.sql_write_command(S, "aleogr-shared", SQL_DB,
+                                             common.sql_revoke_schema_text(SQL_USER))
+GCLOUD_ALLOWED["gcp-cloud-sql_database-create"].append(SQL_CLOSE)
+GCLOUD_ALLOWED["gcp-cloud-sql_access-grant"] += [SQL_GRANT_DATABASE, SQL_GRANT_SCHEMA]
+GCLOUD_ALLOWED["gcp-cloud-sql_access-remove"] += [SQL_REVOKE_DATABASE, SQL_REVOKE_SCHEMA]
 GCLOUD_ALLOWED["gcp-cloud-sql_database-remove"] = [COPY_EXPORT, DATABASE_REMOVE]
 GCLOUD_ALLOWED["gcp-artifact-registry_images-remove"] = [PACKAGE_REMOVE]
 GCLOUD_ALLOWED["gcp-cloud-sql_copies-setup"] = [BUCKET_CREATE, BUCKET_WRITER, BUCKET_READER]
@@ -3512,8 +3528,9 @@ class TestTheWritesOfTheSqlAdministrator(unittest.TestCase):
                 why = common.write_refusal(skill, cmd, root=DB)
                 self.assertEqual(why is None, skill == ADMIN_SKILL, skill)
 
-    def test_no_sql_write_exists(self):
-        """`execute-sql` is in no write shape, and a statement is refused for every skill."""
+    def test_no_sql_write_but_the_guarded_five(self):
+        """`execute-sql` is in no shape of WRITE_SHAPES or REMOVALS, and a statement is
+        refused for every skill but the one of GUARDED_WRITES whose shape it is."""
         def literals(shape):
             items = shape.items if isinstance(shape, common._Shape) else shape
             return [x for x in items if isinstance(x, str)]
@@ -3524,13 +3541,16 @@ class TestTheWritesOfTheSqlAdministrator(unittest.TestCase):
             for shape in shapes:
                 self.assertNotIn("execute-sql", literals(shape), skill)
         base = common.sql_read_command(S, "aleogr-shared", "demo_dev", common.SQL_READ_SCHEMA)
+        grant = 'GRANT CREATE ON SCHEMA public TO "demo-web@%s.iam"' % P
         for text in (common.SQL_READ_SCHEMA, 'REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC',
-                     'GRANT CREATE ON SCHEMA public TO "demo-web@%s.iam"' % P):
+                     grant):
             cmd = base[:-1] + ["--sql=" + text]
+            self.assertEqual(cmd == SQL_GRANT_SCHEMA, text == grant)
             for skill in EVERY_SKILL + ["project-apply", "platform-apply"]:
                 with self.subTest(skill=skill, text=text):
+                    own = text == grant and skill == "gcp-cloud-sql_access-grant"
                     self.assertEqual(common.write_refusal(skill, cmd, root=DB),
-                                     "gcloud sql instances execute-sql")
+                                     None if own else "gcloud sql instances execute-sql")
 
 
 if __name__ == "__main__":
