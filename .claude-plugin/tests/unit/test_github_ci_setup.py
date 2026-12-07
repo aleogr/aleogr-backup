@@ -662,5 +662,15 @@ class TestPromotionFile(Base):
                          "mode=plan" % ("a" * 40))
 
 
+class TestATrailingNewlineIsRefused(unittest.TestCase):
+    """One exact shape: a value that ends in a newline is not that shape."""
+
+    def test_the_patterns_refuse_it(self):
+        self.assertIsNone(skill._COMMIT.match("a" * 40 + "\n"))
+        self.assertTrue(skill._COMMIT.match("a" * 40))
+        self.assertFalse(skill._path_ok("api\n"))
+        self.assertTrue(skill._path_ok("api"))
+
+
 if __name__ == "__main__":
     unittest.main()

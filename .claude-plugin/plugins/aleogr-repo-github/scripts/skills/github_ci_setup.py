@@ -70,13 +70,13 @@ NOT_NEEDED_HOW = ("remove .github/workflows/ci.yml by hand and propose the remov
                   "pull request")
 
 _COMPONENT_NAME = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
-_PATH_PART = re.compile(r"^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_-])?$")
+_PATH_PART = re.compile(r"^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_-])?\Z")
 _VERSION = re.compile(r"^[0-9]+\.[0-9]+$")
 _BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
 _ENVIRONMENT = re.compile(r"^[a-z][a-z0-9]{0,19}$")
 _REGION = re.compile(r"^[a-z](?:[a-z0-9-]{0,28}[a-z0-9])?$")
 _PROJECT = re.compile(r"^[a-z](?:[a-z0-9-]{0,12}[a-z0-9])?$")
-_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+_COMMIT = re.compile(r"^[0-9a-f]{40}\Z")
 PROMOTED_ENVIRONMENT = "hom"
 
 

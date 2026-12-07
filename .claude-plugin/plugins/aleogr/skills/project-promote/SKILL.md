@@ -8,7 +8,7 @@ Proposes, in one pull request, that `hom` runs the commit at the head of the def
 
 It refuses, with nothing written, and says the next command, when: the declaration is not valid, has no `cloud` or does not declare `hom`; the plan fails; the folder is not the head of the default branch with no change of its own (behind, changed, or with a tooling pull request open); the latest run of `ci.yml` on a push to the default branch is missing, is of another commit or has not ended (wait for it), or did not end in success (the run is named by its address); `ci.yml` is not as declared; no component has a deploy job, or one lacks its service in `hom`. It says that there is nothing to promote when `hom` already runs the head, or when only `.aleogr/project.json` and `.github/workflows/ci.yml` changed since its version.
 
-When something stops it after it wrote the declaration and before the pull request is opened, both files are put back as they were, and nothing is left written.
+When something stops it after it wrote the declaration and before the call that opens the pull request, both files are put back as they were, and nothing is left written. When that call itself stops: if nothing was committed, both files are put back; if the files are in a local branch, the answer says so and what to run; if the call did not tell where the files are, they are left as they are and the answer says how to put them back by hand.
 
 ## Arguments
 

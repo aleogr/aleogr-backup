@@ -47,13 +47,13 @@ G = _shared()
 DECLARATION = ".aleogr/project.json"
 WORKFLOW = "ci.yml"
 
-_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
-_SHA = re.compile(r"^[0-9a-f]{40}$")
+_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}\Z")
+_SHA = re.compile(r"^[0-9a-f]{40}\Z")
 # The rules of a component's name and path in the declaration today (project_plan.py of
 # the plugin aleogr: check_declaration, _path_problem).
 _COMPONENT = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
 _RESERVED = ("changes", "ci", "true", "false", "null", "yes", "no", "on", "off")
-_PATH_PART = re.compile(r"^[a-z0-9_][a-z0-9_.-]*$")
+_PATH_PART = re.compile(r"^[a-z0-9_][a-z0-9_.-]*\Z")
 
 BRANCH_RULE = ("branch is not valid: it must have 1 to 100 characters of A-Z, a-z, 0-9, "
                "., _, / and -.")

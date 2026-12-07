@@ -297,5 +297,15 @@ class TestCommit(unittest.TestCase):
                                    "Files changed since the commit bbbbbbb: 2."])
 
 
+class TestATrailingNewlineIsRefused(unittest.TestCase):
+    """One exact shape: a value that ends in a newline is not that shape."""
+
+    def test_the_patterns_refuse_it(self):
+        self.assertIsNone(skill._SHA.match("a" * 40 + "\n"))
+        self.assertTrue(skill._SHA.match("a" * 40))
+        self.assertIsNone(skill._BRANCH.match("main\n"))
+        self.assertIsNone(skill._PATH_PART.match("api\n"))
+
+
 if __name__ == "__main__":
     unittest.main()
