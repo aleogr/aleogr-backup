@@ -4012,5 +4012,151 @@ class TestSettingsFile(Base):
             self.assertEqual(f.read(), '{"model": "x"}')
 
 
+
+# ---------------------------------------------------------------------------
+# Stage 6.3a: the plan over two environments
+
+HOM_PID = "aleogr-hom-demo-ab12"
+
+# The answer of a dev-only declaration with the database, every read as declared, as
+# the plan printed it before stage 6.3a.
+RECORDED_ANSWER = [
+    "| Item | State | Action |", "|---|---|---|", "| repository | exists | none |",
+    "| settings | as declared | none |", "| visibility | as declared | none |",
+    "| declaration | in the repository | none |", "| components | as declared | none |",
+    "| ci | as declared | none |", "| protection | protected, requires ci | none |",
+    "| environment dev | exists | none |", "| apis | enabled | none |",
+    "| registry | as declared | none |", "| ci identity | as declared | none |",
+    "| services | as declared | none |", "| database | as declared | none |",
+    "| ci secrets | as declared | none |", "", "nothing to do"]
+
+# Its outputs, as recorded before stage 6.3a (the rows of `items` are the table's).
+RECORDED_OUTPUTS = {
+    "changed": [], "checks": "ci", "ciDeployComponents": ["web"],
+    "ciVariables": {"GCP_CI_ACCOUNT": "demo-ci@%s.iam.gserviceaccount.com" % PID,
+                    "GCP_IMAGE_PATH": "us-central1-docker.pkg.dev/%s/demo" % PID,
+                    "GCP_PROJECT_ID": PID, "GCP_WIF_PROVIDER": "projects/1/p"},
+    "database": {"components": ["web"], "instanceState": "running", "name": "demo_dev",
+                 "start": False},
+    "databaseGrants": None, "defaultBranch": "main",
+    "environment": {"name": "dev", "projectId": PID}, "exposes": False,
+    "generate": False, "project": "demo", "repository": "example-org/demo",
+    "repositoryDatabaseComponents": ["web"], "repositoryEnvironments": ["dev"],
+    "urls": {"web": "https://demo-web.run.app"}, "visibility": "private"}
+
+
+class TestTwoEnvironments(Base):
+    def hom(self, components=(WEB,)):
+        d = decl(list(components), environments=True)
+        d["environments"]["hom"] = {}
+        return d
+
+    def test_fork_shares_exactly_the_project_fields(self):
+        r = reads(declaration=self.hom())
+        r.repository_tenants = ["acme"]
+        f = r.fork("hom")
+        self.assertEqual((f.env, f.main), ("hom", r))
+        for name in skill.PROJECT_FIELDS:
+            self.assertNotIn(name, f.__dict__)
+            self.assertIs(getattr(f, name), getattr(r, name))
+            with self.assertRaises(AttributeError):
+                setattr(f, name, None)
+        own = set(f.__dict__) - {"_main"}
+        self.assertEqual(own, set(r.__dict__) - set(skill.PROJECT_FIELDS))
+        for name in own:
+            if isinstance(getattr(r, name), (list, dict)):
+                self.assertIsNot(getattr(f, name), getattr(r, name), name)
+        self.assertEqual((r.env, r.main, r.others), ("dev", r, []))
+        self.assertIs(r.view("hom"), r.view("hom"))
+        self.assertIs(r.view("dev"), r)
+
+    def test_row_name_and_its_inverse(self):
+        self.assertEqual(skill.row_name("apis", "dev"), "apis")
+        self.assertEqual(skill.row_name("apis", "hom"), "apis hom")
+        self.assertEqual(skill.row_name("ci secrets", "hom"), "ci secrets hom")
+        self.assertEqual(skill.row_name("environment hom", "hom"), "environment hom")
+        for env in ("dev", "hom"):
+            for item in (skill.environment_item(env),) + skill.ENVIRONMENT_ROW_ITEMS:
+                self.assertEqual(skill.row_of(skill.row_name(item, env)), (item, env))
+        for item in ("repository", "settings", "declaration", "ci", "protection"):
+            self.assertEqual(skill.row_of(item), (item, None))
+
+    def test_of_dev_of_a_dev_only_plan_is_the_plan(self):
+        p, _c = self.plan(decl([WEB], environments=True), everything())
+        self.assertEqual(p.environments, ["dev"])
+        self.assertIs(p.of("dev"), p)
+        with self.assertRaises(ValueError):
+            p.of("hom")
+
+    def test_the_recorded_answer_and_outputs_of_dev_only(self):
+        p, _c = self.plan(decl([WEB_DB], environments=True), everything(database=True))
+        self.assertEqual(skill.answer_lines(p), RECORDED_ANSWER)
+        outputs = dict(p.outputs)
+        items = outputs.pop("items")
+        self.assertEqual(outputs, RECORDED_OUTPUTS)
+        self.assertEqual(["| %s | %s | %s |" % (i["item"], i["state"], i["action"])
+                          for i in items], RECORDED_ANSWER[2:-2])
+        self.assertNotIn("environments", p.outputs)
+        p, _c = self.plan(decl([WEB], environments=True), everything())
+        self.assertEqual(skill.answer_lines(p),
+                         [l for l in RECORDED_ANSWER if "database" not in l])
+        self.assertEqual(p.outputs["database"], None)
+
+    def test_no_call_of_a_fork_carries_the_project_id_of_dev(self):
+        holder = {"env": None}
+        a = everything(database=True)
+
+        def by_environment(answer):
+            # An answer of hom names hom's GCP project, never dev's.
+            def call(args):
+                text = json.dumps(answer(args) if callable(answer) else answer)
+                if holder["env"] == "hom":
+                    text = text.replace(PID, HOM_PID)
+                return json.loads(text)
+            return call
+
+        answers = dict((k, by_environment(v)) for k, v in a.items())
+        read = skill.read_environment
+
+        def read_environment(r, caller):
+            holder["env"] = r.env
+            try:
+                return read(r, caller)
+            finally:
+                holder["env"] = None
+
+        self.write(self.hom([WEB_DB]))
+        caller = FakeCaller(self.dir, answers)
+        hom_calls = []
+        original = caller.call
+
+        def call(command, skill_name, args):
+            if holder["env"] == "hom":
+                hom_calls.append((skill_name, dict(args)))
+            return original(command, skill_name, args)
+
+        caller.call = call
+        skill.read_environment = read_environment
+        try:
+            p = skill.decide(skill.gather({}, caller))
+        finally:
+            skill.read_environment = read
+        self.assertIsNone(p.failure)
+        self.assertEqual(p.environments, ["dev", "hom"])
+        self.assertTrue(hom_calls)
+        for name, args in hom_calls:
+            self.assertNotIn(PID, json.dumps(args), name)
+        self.assertIn(HOM_PID, json.dumps(hom_calls))
+        secrets = [args for name, args in hom_calls if name == "github_variables-set"]
+        self.assertEqual(len(secrets), 1)
+        self.assertTrue(secrets[0]["variables"].startswith(
+            "GCP_HOM_PROJECT_ID=%s,GCP_HOM_WIF_PROVIDER=" % HOM_PID), secrets)
+        self.assertEqual(p.of("hom").outputs["environment"],
+                         {"name": "hom", "projectId": HOM_PID})
+        self.assertEqual(p.outputs["environments"]["hom"]["environment"],
+                         {"name": "hom", "projectId": HOM_PID})
+        self.assertIs(p.of("dev").reads, p.reads)
+        self.assertIs(p.of("hom").reads, p.reads.view("hom"))
+
 if __name__ == "__main__":
     unittest.main()

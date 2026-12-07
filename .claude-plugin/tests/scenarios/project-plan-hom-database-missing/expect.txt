@@ -1,0 +1,27 @@
+# web uses the database. In dev it is as declared. In hom, whose services were made before the
+# database, the database demo_hom, web's user and roles of hom's GCP project, and its service's
+# settings are all missing: database hom, to create. Both are read in the one shared instance,
+# each by its own names; the grants of demo_dev are read, and nothing of demo_hom.
+COUNT 2 ^sql databases list --instance=aleogr-shared --project=aleogr-shared-ab12
+COUNT 2 ^sql users list --instance=aleogr-shared --project=aleogr-shared-ab12 --format=value
+CALLED --database=demo_dev
+NOT_CALLED --database=demo_hom
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| database \| as declared \| none \|$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^\| database hom \| missing: database, user, roles, settings \| create \|$
+OUTPUT ^\| ci secrets hom \| as declared \| none \|$
+OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \},
+OUTPUT "environments": \{ "hom": .*"database": \{ "name": "demo_hom", "instanceState": "running", "start": false, "components": \["web"\] \} \} \}
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "status": "would-update"
+OUTPUT_NOT charged by the hour|was not read|were not read
+# Every database scenario of the plan: the instance is never started or changed, nothing is
+# created, the nested blocks are input only, and no e-mail of a component nor the shared
+# project id reaches the result block.
+NOT_CALLED instances patch
+NOT_CALLED ^sql (instances (patch|restart|create|delete)|databases create|users create)
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
+NOT_CALLED ^go 
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|\.iam"

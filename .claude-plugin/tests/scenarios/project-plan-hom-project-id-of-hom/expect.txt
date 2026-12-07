@@ -1,0 +1,17 @@
+# The argument projectId names the GCP project of hom (one a search may not find yet, made by
+# the run before): it is applied to hom alone, whose describe reads it by its id with no search
+# by labels; dev is found by its labels, as always. Both are as declared: nothing to do.
+CALLED ^projects list .*labels\.aleogr-environment=dev
+NOT_CALLED labels\.aleogr-environment=hom
+CALLED ^projects describe aleogr-hom-demo-ab12 --format=json
+ORDER labels\.aleogr-environment=dev >> ^projects describe aleogr-hom-demo-ab12 --format=json
+CALLED ^run services describe demo-api --project=aleogr-hom-demo-ab12
+OUTPUT ^\| environment dev \| exists \| none \|$
+OUTPUT ^\| environment hom \| exists \| none \|$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^\| ci secrets hom \| as declared \| none \|$
+OUTPUT "environment": \{ "name": "dev", "projectId": "aleogr-dev-demo-ab12" \}
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

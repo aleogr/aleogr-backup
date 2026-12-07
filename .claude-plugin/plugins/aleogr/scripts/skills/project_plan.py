@@ -84,7 +84,10 @@ SUITE_COMMANDS = (GH, GO, CLOUD, REGISTRY, DB)
 # The commands that join them only for a declaration with an address (suite_commands): a
 # project with no `address` asks nothing of the DNS plugin, which it may not have.
 ADDRESS_COMMANDS = (DNS,)
-ENVIRONMENT = "dev"  # the one environment
+# The environment of what stays dev's alone in stage 6.3a: ci.yml and its deploy jobs
+# (deploy_list, read_ci), and the paths of an environment taken out (a declaration with
+# `cloud` and no `environments`). Everything else takes its environment from Reads.env.
+TAKEN_OUT = "dev"
 
 
 def _tools_check():
@@ -330,11 +333,11 @@ DATABASE_FOLDER_LINE = ("Applying this after the merge removes the database %s, 
 CLOSED_AT_ONCE_LINE = "Its service is closed at once by this run."
 # Stage 6.1c-2, an environment taken out (a declaration with `cloud` and no
 # `environments`): one name stands for all of it in confirmRemove, the database apart.
-ENVIRONMENT_NAME = "env:%s" % ENVIRONMENT
-ENVIRONMENT_ITEM = "environment %s" % ENVIRONMENT
-TAKEN_OUT = "taken out"
+ENVIRONMENT_NAME = "env:%s" % TAKEN_OUT
+ENVIRONMENT_ITEM = "environment %s" % TAKEN_OUT
+TAKEN_OUT_STATE = "taken out"
 MERGED, PROPOSED = "merged", "proposed"  # Reads.environment_out
-ENVIRONMENT_REMOVES_LINE = ("This plan removes the environment " + ENVIRONMENT + ": %sproject-apply "
+ENVIRONMENT_REMOVES_LINE = ("This plan removes the environment " + TAKEN_OUT + ": %sproject-apply "
                             "runs it only with confirmRemove=%s.")
 PROJECT_PART = "the GCP project %s, with every service, account and image in it"
 SECRETS_PART = "the CI secrets of the repository"
@@ -373,19 +376,29 @@ ENVIRONMENT_CLOSES_LINE = ("The service %s is open: project-apply confirm=yes cl
                            "once, before anything else.")
 # The proposal of the change that takes the environment out.
 ENVIRONMENT_FOLDER_LINE = ("Applying this after the merge removes the environment "
-                           + ENVIRONMENT + ", with its GCP project, under confirmRemove.")
+                           + TAKEN_OUT + ", with its GCP project, under confirmRemove.")
 # The GCP project that the labels found is not named as the tooling names one.
 ENVIRONMENT_OTHER_ID = ("The GCP project that carries the labels of the environment "
-                        + ENVIRONMENT + " of %s is not named as this tooling names it "
-                        "(aleogr-" + ENVIRONMENT + "-%s-<random>): nothing of it is read "
+                        + TAKEN_OUT + " of %s is not named as this tooling names it "
+                        "(aleogr-" + TAKEN_OUT + "-%s-<random>): nothing of it is read "
                         "or removed.")
 # The check of that GCP project read a label that is not the declaration's: it is not
 # this environment's, and nothing found in it is proposed for removal.
 ENVIRONMENT_OTHER_LABELS = ("The GCP project %s does not carry the labels of the environment "
-                            + ENVIRONMENT + " of %s: nothing of it is read or removed.")
-ENVIRONMENT_HOW = ("look at what the plan names of the environment " + ENVIRONMENT + ": "
+                            + TAKEN_OUT + " of %s: nothing of it is read or removed.")
+ENVIRONMENT_HOW = ("look at what the plan names of the environment " + TAKEN_OUT + ": "
                    "the tooling never changes or removes what it did not make")
 NOTHING_TO_DO = "nothing to do"
+# The fixed sentences above that name dev's GCP project (LOGIN_JUST_ENABLED and its how,
+# MAPPINGS_UNREAD, MAPPING_OTHER_HOW, TOO_LONG_HOW) are written as dev's; in_environment
+# says them of another environment's.
+DEV_PROJECT_WORDS = "GCP project of dev"
+
+
+def in_environment(sentence, environment):
+    """A fixed sentence that names the GCP project of dev, said of `environment`'s."""
+    return sentence.replace(DEV_PROJECT_WORDS, "GCP project of %s" % environment)
+
 NOTHING_FOR_DATABASE = "Nothing can be made for the database until the shared platform is ready."
 
 KEY_HOW = ("prepare the DNS key of the platform: /aleogr:platform-plan shows what it makes; "
@@ -930,6 +943,12 @@ class Declaration(object):
         return [c["name"] for c in self.components]
 
     @property
+    def environment_names(self):
+        """The declared environments, in the file's order (dev first); [] without
+        `environments`."""
+        return list(self.data.get("environments") or {})
+
+    @property
     def database_components(self):
         return [c for c in self.components if c.get("database") is True]
 
@@ -1056,12 +1075,32 @@ def _scalar_text(v):
 # Reading: steps 1 to 16
 
 
-class Reads(object):
-    """Everything the plan read, and the Failure that ended it (or None)."""
+# What a Reads holds once per project (stage 6.3a): the declaration and the values, the
+# tools, the repository and its copy, the pull request, go_setup, ci.yml (step 15, dev's
+# alone) and the second read of the protection (step 16). A fork (Reads.fork) shares
+# these by name, and only these: everything else is read per environment and starts
+# empty in a fork.
+PROJECT_FIELDS = (
+    "args", "again", "decl", "values", "gh", "gcloud", "go", "local_ci_first",
+    "local_ci_exists", "describe", "describe_checks", "describe2", "checkout",
+    "repository_environments", "repository_database_components", "repository_addresses",
+    "repository_public", "repository_components", "pull_request", "go_setup",
+    "folder_removes", "copy_hosts", "settings_file", "ci", "deploy_list",
+    "ci_default_branch")
 
-    def __init__(self, args):
+
+class Reads(object):
+    """Everything the plan read, and the Failure that ended it (or None).
+
+    One Reads per environment (stage 6.3a): `env` names it, `dev` by default. The plan's
+    own Reads is dev's; `others` holds a fork for each other declared environment, in
+    order (fork, view). A fork reads and writes the fields of PROJECT_FIELDS through the
+    Reads it was made from (a write of one from a fork is refused), and holds its own of
+    every other."""
+
+    def __init__(self, args, env="dev"):
         self.args = dict(args)
-        self.failure = None
+        self.again = None
         self.decl = None  # Declaration
         self.values = {}  # the defaults' values the steps pass
         self.gh = None  # tools-check command=gh (a tools_check.Check)
@@ -1076,7 +1115,6 @@ class Reads(object):
         self.repository_environments = None
         self.repository_database_components = None
         self.repository_addresses = None  # {component: address} of the repository's copy
-        self.repository_tenants = None  # the tenants of dev in the repository's copy
         # The components the repository's copy declares public (None: the copy could
         # not be read).
         self.repository_public = None
@@ -1085,6 +1123,26 @@ class Reads(object):
         self.repository_components = None
         self.pull_request = None  # step 6
         self.go_setup = []  # step 8: (component, result)
+        # The hosts that the repository's copy declares and the folder's declaration
+        # no longer does (None: not known).
+        self.folder_removes = None
+        # The domain of those hosts, and {component: [host]} of the repository's copy
+        # (folder_removes), for the components the folder no longer has.
+        self.copy_hosts = {}
+        # .claude/settings.json in this folder (settings_file_state); as declared until
+        # the folder is read.
+        self.settings_file = SETTINGS_AS_DECLARED
+        self.ci = None  # step 15
+        self.deploy_list = None  # the deploy list of step 15
+        self.ci_default_branch = None
+        self.others = []  # the forks of the other declared environments, in order
+        self._start(env)
+
+    def _start(self, env):
+        """The fields read per environment, empty."""
+        self.env = env
+        self.failure = None
+        self.repository_tenants = None  # the tenants of env in the repository's copy
         self.environment = None  # step 9
         self.apis = None  # the APIs to enable (step 9)
         self.registry = None  # step 10
@@ -1111,16 +1169,10 @@ class Reads(object):
         self.removal_domain = None
         self.removal_mappings = []
         self.removal_records = []
-        # The hosts that the repository's copy declares and the folder's declaration
-        # no longer does (None: not known).
-        self.folder_removes = None
-        # The domain of those hosts, and {component: [host]} of the repository's copy
-        # (folder_removes), for the components the folder no longer has.
-        self.copy_hosts = {}
         # Step 13e (stage 6.1b), whenever step 13 ran: every Cloud Run service of the
-        # GCP project of dev (gcp_deploy-list); gcp_deploy-describe of the tooling's
-        # services no longer declared; gcp_deploy-remove mode=plan of those that may be
-        # removed, five a call: [(components, result)].
+        # GCP project of the environment (gcp_deploy-list); gcp_deploy-describe of the
+        # tooling's services no longer declared; gcp_deploy-remove mode=plan of those
+        # that may be removed, five a call: [(components, result)].
         self.services_listed = None
         self.undeclared_describe = None
         self.undeclared_removals = []
@@ -1151,15 +1203,58 @@ class Reads(object):
         self.closes_stand = False
         self.project_removal = None
         self.secrets_removal = None
-        # .claude/settings.json in this folder (settings_file_state); as declared until
-        # the folder is read.
-        self.settings_file = SETTINGS_AS_DECLARED
         self.database = None  # step 13a
         self.instance = None  # step 13a, after a failed read of the instance
         self.secrets = None  # step 14
-        self.ci = None  # step 15
-        self.deploy_list = None  # the deploy list of step 15
-        self.ci_default_branch = None
+
+    def __getattr__(self, name):
+        # Only for a name that is not the object's own: in a fork, a field of the project.
+        main = self.__dict__.get("_main")
+        if main is not None and name in PROJECT_FIELDS:
+            return getattr(main, name)
+        raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        if name in PROJECT_FIELDS and self.__dict__.get("_main") is not None:
+            raise AttributeError("a fork does not change what is read once per project: %s"
+                                 % name)
+        object.__setattr__(self, name, value)
+
+    @property
+    def main(self):
+        """The Reads of the first environment: this one, or the one it was forked from."""
+        return self.__dict__.get("_main") or self
+
+    def fork(self, environment):
+        """A new Reads for `environment`: the fields of PROJECT_FIELDS are this one's, and
+        every field read per environment starts empty, but for what the project already
+        says of it (its tenants in the repository's copy, its declared hosts)."""
+        main = self.main
+        f = Reads.__new__(Reads)
+        object.__setattr__(f, "_main", main)
+        f.others = []
+        f._start(environment)
+        if main.describe is not None and not main.exists:
+            f.repository_tenants = []
+        elif main.checkout is not None:
+            f.repository_tenants = copy_tenants(main, environment)
+        d = main.decl
+        if d is not None and d.address_names and "domain" in main.values:
+            f.hosts = declared_hosts(d, environment, main.values["domain"])
+        return f
+
+    def view(self, environment):
+        """The Reads of a declared environment: the first one's is the plan's own, any
+        other's is its fork, made the first time it is asked for."""
+        main = self.main
+        if environment == main.env:
+            return main
+        for f in main.others:
+            if f.env == environment:
+                return f
+        f = main.fork(environment)
+        main.others.append(f)
+        return f
 
     # Shortcuts
     @property
@@ -1346,7 +1441,7 @@ def read_declaration(r, caller):
         r.decl = d
         return
     if d.address_names:
-        r.hosts = declared_hosts(d, ENVIRONMENT, r.values["domain"])
+        r.hosts = declared_hosts(d, r.env, r.values["domain"])
 
 
 class _DefaultsProblem(Exception):
@@ -1373,16 +1468,37 @@ def _call_failure(result, item):
     return Failure(sentence, item, _how(sentence), called=True)
 
 
+def copy_tenants(r, environment):
+    """The tenants of `environment` in the repository's copy of the declaration, from
+    what github_checkout-setup read: the folder's own when the copy is equal to it, []
+    when there is no copy, None when the copy could not be read."""
+    state = _out(r.checkout).get("state")
+    if state == "equal":
+        return tenants(r.decl, environment)
+    if state in ("not-sent", "missing"):
+        return []
+    data = r.checkout.get("data") if isinstance(r.checkout, dict) else None
+    copy = data.get("repositoryCopy") if isinstance(data, dict) else None
+    if not isinstance(copy, dict) or not copy.get("json"):
+        return None
+    value = copy.get("value")
+    envs = value.get("environments") if isinstance(value, dict) else None
+    env = envs.get(environment) if isinstance(envs, dict) else None
+    listed = env.get("tenants") if isinstance(env, dict) else None
+    return [t for t in (listed if isinstance(listed, list) else []) if isinstance(t, str)]
+
+
 def note_repository_copy(r):
-    """Step 5's note of the repository's copy: its environments and its database
-    components, from what github_checkout-setup read (its --json `data`)."""
+    """Step 5's note of the repository's copy: its environments (its own keys, in its
+    order) and its database components, from what github_checkout-setup read (its
+    --json `data`); the tenants of r's environment (a fork holds its own)."""
     d = r.decl
     state = _out(r.checkout).get("state")
     if state == "equal":
-        r.repository_environments = ["dev"] if d.environments else []
+        r.repository_environments = d.environment_names
         r.repository_database_components = list(d.database_names)
         r.repository_addresses = d.addresses
-        r.repository_tenants = tenants(d, ENVIRONMENT)
+        r.repository_tenants = copy_tenants(r, r.env)
         r.repository_public = list(d.public_names)
         r.repository_components = [_copy_component(c) for c in d.components]
         return
@@ -1403,7 +1519,7 @@ def note_repository_copy(r):
         return
     value = copy.get("value")
     envs = value.get("environments") if isinstance(value, dict) else None
-    r.repository_environments = sorted(envs.keys()) if isinstance(envs, dict) else []
+    r.repository_environments = list(envs) if isinstance(envs, dict) else []
     comps = value.get("components") if isinstance(value, dict) else None
     r.repository_database_components = sorted(
         c["name"] for c in (comps if isinstance(comps, list) else [])
@@ -1413,10 +1529,7 @@ def note_repository_copy(r):
         (c["name"], c["address"]) for c in (comps if isinstance(comps, list) else [])
         if isinstance(c, dict) and isinstance(c.get("name"), str)
         and isinstance(c.get("address"), str))
-    env = envs.get(ENVIRONMENT) if isinstance(envs, dict) else None
-    listed = env.get("tenants") if isinstance(env, dict) else None
-    r.repository_tenants = [t for t in (listed if isinstance(listed, list) else [])
-                            if isinstance(t, str)]
+    r.repository_tenants = copy_tenants(r, r.env)
     r.repository_public = sorted(
         c["name"] for c in (comps if isinstance(comps, list) else [])
         if isinstance(c, dict) and c.get("public") is True and isinstance(c.get("name"),
@@ -1533,7 +1646,7 @@ def _gather(args, caller, r):
     out = environment_out_when(r)
     if not d.components:
         if d.environments and counts_in_repository(r):
-            if not read_environment(r, caller):
+            if not read_environments(r, caller):
                 return r
         elif out:
             read_environment_out(r, caller, out)
@@ -1563,7 +1676,7 @@ def _gather(args, caller, r):
         r.go = caller.tools("go")
 
     if d.environments and counts_in_repository(r):
-        if not read_environment(r, caller):
+        if not read_environments(r, caller):
             return r
     elif out:
         if not read_environment_out(r, caller, out):
@@ -1595,17 +1708,47 @@ def modules_to_add(r):
             if c.get("database") is True and _out(res).get("modules") == "would-add"]
 
 
+def read_environments(r, caller):
+    """Steps 9 to 14 in each declared environment, dev first (stage 6.3a): r's, then,
+    when it did not end the plan, a fork's for each other one (Reads.view), in order.
+    A failed read in a later environment fails the plan as one in dev does: its item is
+    the row's name in that environment (row_name), and its sentence names it. False when
+    the plan ended (r.failure is set)."""
+    if not read_environment(r, caller):
+        return False
+    for environment in r.decl.environment_names:
+        v = r.view(environment)
+        if v is r:
+            continue
+        if not read_environment(v, caller):
+            f = v.failure
+            r.failure = Failure("In %s: %s" % (environment, f.sentence),
+                                row_name(f.item, environment), f.how, called=f.called)
+            return False
+    return True
+
+
+def project_id_environment(r):
+    """The environment that the argument projectId is applied to: the one its id names
+    (aleogr-<environment>-...) when it is declared, else the first one. Every other
+    environment is found by its labels."""
+    d = r.decl
+    named = aleogr_common.environment_of(r.args.get("projectId"), d.name)
+    return named if named in d.environment_names else r.main.env
+
+
 def read_environment(r, caller):
-    """Steps 9 to 14. False when one of them ended the plan (r.failure is set)."""
+    """Steps 9 to 14 in the environment r.env. False when one of them ended the plan
+    (r.failure is set)."""
     d = r.decl
     # Step 9
-    if "projectId" in r.args:
+    if "projectId" in r.args and project_id_environment(r) == r.env:
         a = {"projectId": r.args["projectId"]}
     else:
-        a = {"project": d.name, "environment": "dev"}
+        a = {"project": d.name, "environment": r.env}
     r.environment = caller.call(CLOUD, "gcp_environment-describe", a)
     if _failed(r.environment):
-        r.failure = _call_failure(r.environment, "environment dev")
+        r.failure = _call_failure(r.environment, environment_item(r.env))
         return False
     env = _out(r.environment)
     if env.get("exists") is not True or env.get("billingLinked") is not True:
@@ -1650,7 +1793,8 @@ def read_environment(r, caller):
     if not prepared:
         if (login.get("readable") is False and "the IAP API is off" in cause(r.login)
                 and "iap.googleapis.com" in enabled):
-            r.failure = Failure(LOGIN_JUST_ENABLED, "services", LOGIN_JUST_ENABLED_HOW)
+            r.failure = Failure(in_environment(LOGIN_JUST_ENABLED, r.env), "services",
+                                in_environment(LOGIN_JUST_ENABLED_HOW, r.env))
             return False
         # Step 13 is not run: go straight to step 14.
         return read_secrets(r, caller)
@@ -1678,10 +1822,10 @@ def read_environment(r, caller):
          "components": ",".join(d.names),
          "maxInstances": _scalar_text(r.values["maxInstances"]),
          "cpu": _scalar_text(r.values["cpu"]), "memory": _scalar_text(r.values["memory"]),
-         "ciAccount": _out(r.identity).get("account"), "environment": "dev"}
+         "ciAccount": _out(r.identity).get("account"), "environment": r.env}
     if r.shared_project_id and d.database_components:
         a["env"] = database_settings(d.name, d.database_names, r.shared_project_id,
-                                     d.region, r.values["instance"], project_id)
+                                     d.region, r.values["instance"], project_id, r.env)
         r.deploy_env = True
     if d.public_names:
         # Only for a declaration with a public component: for those the open shape is
@@ -1699,7 +1843,7 @@ def read_environment(r, caller):
     read_not_declared(r, caller)
     # Step 13d (only when 13c found a host no longer declared; it ends no plan)
     read_removals(r, caller)
-    # Step 13e (stage 6.1b): every service of the GCP project of dev, declared or not
+    # Step 13e (stage 6.1b): every service of the GCP project, declared or not
     if not read_undeclared(r, caller, a):
         return False
 
@@ -1710,7 +1854,7 @@ def read_environment(r, caller):
         accounts = ",".join(d.account(n, project_id) for n in d.database_names)
         r.database = caller.call(DB, "gcp-cloud-sql_database-describe", {
             "sharedProjectId": r.shared_project_id, "instance": r.values["instance"],
-            "project": d.name, "environment": "dev", "accounts": accounts})
+            "project": d.name, "environment": r.env, "accounts": accounts})
         if _failed(r.database):
             if _out(r.database).get("instanceState") is None:
                 r.instance = caller.call(DB, "gcp-cloud-sql_instance-describe", {
@@ -1768,7 +1912,7 @@ def read_environment_out(r, caller, when):
     d = r.decl
     r.environment_out = when
     r.environment = caller.call(CLOUD, "gcp_environment-describe",
-                                {"project": d.name, "environment": ENVIRONMENT})
+                                {"project": d.name, "environment": TAKEN_OUT})
     exists = _out(r.environment).get("exists")
     if _failed(r.environment) or exists not in (True, False):
         r.failure = _call_failure(r.environment, ENVIRONMENT_ITEM)
@@ -1800,7 +1944,7 @@ def read_environment_ground(r, caller):
     the plan."""
     d = r.decl
     project_id = r.project_id
-    if aleogr_common.environment_of(project_id, d.name) != ENVIRONMENT:
+    if aleogr_common.environment_of(project_id, d.name) != TAKEN_OUT:
         sentence = ENVIRONMENT_OTHER_ID % (d.name, d.name)
         r.failure = Failure(sentence, ENVIRONMENT_ITEM, _how(sentence))
         return False
@@ -1834,7 +1978,7 @@ def read_environment_ground(r, caller):
             "maxInstances": _scalar_text(r.values["maxInstances"]),
             "cpu": _scalar_text(r.values["cpu"]), "memory": _scalar_text(r.values["memory"]),
             "ciAccount": "%s-ci@%s.iam.gserviceaccount.com" % (d.name, project_id),
-            "environment": ENVIRONMENT})
+            "environment": TAKEN_OUT})
         if _failed(r.environment_services):
             r.failure = _call_failure(r.environment_services, "services")
             return False
@@ -1842,7 +1986,7 @@ def read_environment_ground(r, caller):
     look = access_components(r)
     if look and r.shared_project_id:
         base = {"sharedProjectId": r.shared_project_id, "instance": r.values["instance"],
-                "project": d.name, "projectId": project_id, "environment": ENVIRONMENT}
+                "project": d.name, "projectId": project_id, "environment": TAKEN_OUT}
         for batch in removal_batches(look):
             r.access_roles.append((batch, caller.call(
                 DB, "gcp-cloud-sql_access-remove",
@@ -1858,12 +2002,12 @@ def read_environment_ground(r, caller):
         if state == "running" or (state == "stopped" and evidence(r)):
             r.database_removal = caller.call(DB, "gcp-cloud-sql_database-remove", {
                 "sharedProjectId": r.shared_project_id, "instance": r.values["instance"],
-                "project": d.name, "environment": ENVIRONMENT, "mode": "plan"})
+                "project": d.name, "environment": TAKEN_OUT, "mode": "plan"})
     # The check of the GCP project itself
     wanted = list(r.values["services"])
     if "sqladmin.googleapis.com" not in wanted:
         wanted.append("sqladmin.googleapis.com")
-    a = {"projectId": project_id, "project": d.name, "environment": ENVIRONMENT,
+    a = {"projectId": project_id, "project": d.name, "environment": TAKEN_OUT,
          "region": d.region, "services": ",".join(wanted)}
     if shared_id:
         a["sharedProjectId"] = shared_id
@@ -2398,7 +2542,7 @@ def read_leftovers(r, caller, deploy_args):
         look = []
     if look and r.shared_project_id:
         base = {"sharedProjectId": r.shared_project_id, "instance": r.values["instance"],
-                "project": d.name, "projectId": r.project_id, "environment": ENVIRONMENT}
+                "project": d.name, "projectId": r.project_id, "environment": r.env}
         for batch in removal_batches(look):
             r.access_roles.append((batch, caller.call(
                 DB, "gcp-cloud-sql_access-remove",
@@ -2423,7 +2567,7 @@ def read_leftovers(r, caller, deploy_args):
                                                           and evidence(r))):
             r.database_removal = caller.call(DB, "gcp-cloud-sql_database-remove", {
                 "sharedProjectId": r.shared_project_id, "instance": r.values["instance"],
-                "project": d.name, "environment": ENVIRONMENT, "mode": "plan"})
+                "project": d.name, "environment": r.env, "mode": "plan"})
     copy = repository_names(r)
     declared = ",".join(sorted(set(d.names) | set(copy or [])))
     a = {"projectId": r.project_id, "project": d.name, "region": d.region,
@@ -2702,7 +2846,7 @@ def database_removed(r):
     if r.failure or result is None or _failed(result):
         return None
     o = _out(result)
-    if o.get("database") != r.decl.database(ENVIRONMENT) or o.get("copies") != AS_DECLARED:
+    if o.get("database") != r.decl.database(r.env) or o.get("copies") != AS_DECLARED:
         return None
     if o.get("state") == REMOVABLE or (o.get("state") == "not-read"
                                        and o.get("instanceState") == "stopped"):
@@ -2940,7 +3084,7 @@ def environment_removal(r):
     the GCP project (environment_project). None but for a merged declaration."""
     if r.failure or r.decl is None or r.environment_out != MERGED:
         return None
-    return {"name": ENVIRONMENT, "hosts": removes(r), "pieces": environment_pieces(r),
+    return {"name": TAKEN_OUT, "hosts": removes(r), "pieces": environment_pieces(r),
             "secrets": secrets_left(r) or [], "project": environment_project(r)}
 
 
@@ -2966,7 +3110,7 @@ def environment_out_row(r):
     address that is not the tooling's)."""
     if r.environment_out != MERGED or not environment_found(r):
         return None
-    return (ENVIRONMENT_ITEM, TAKEN_OUT, "remove" if environment_removes(r) else "fix by hand")
+    return (ENVIRONMENT_ITEM, TAKEN_OUT_STATE, "remove" if environment_removes(r) else "fix by hand")
 
 
 def environment_out_lines(r):
@@ -3029,7 +3173,7 @@ def environment_folder_lines(r):
         return []
     out = [ENVIRONMENT_FOLDER_LINE]
     if r.repository_database_components:
-        out.append(DATABASE_FOLDER_LINE % r.decl.database(ENVIRONMENT))
+        out.append(DATABASE_FOLDER_LINE % r.decl.database(TAKEN_OUT))
     if environment_closes(r):
         out.append(CLOSED_AT_ONCE_LINE)
     return out
@@ -3118,9 +3262,11 @@ def read_secrets(r, caller):
     image = _out(r.registry).get("imagePath")
     if identity_row(r)[2] != NONE or not isinstance(variables, dict) or not image:
         return True
-    value = ("GCP_PROJECT_ID=%s,GCP_WIF_PROVIDER=%s,GCP_CI_ACCOUNT=%s,GCP_IMAGE_PATH=%s"
-             % (variables.get("GCP_PROJECT_ID"), variables.get("GCP_WIF_PROVIDER"),
-                variables.get("GCP_CI_ACCOUNT"), image))
+    # The names are the environment's (ci_secret_names); the values are the identity's,
+    # whose keys are dev's names in every environment, and the registry's image path.
+    values = [variables.get(k) for k in aleogr_common.CI_SECRET_NAMES[:3]] + [image]
+    value = ",".join("%s=%s" % (n, v) for n, v in
+                     zip(aleogr_common.ci_secret_names(r.env), values))
     r.secrets = caller.call(GH, "github_variables-set", {
         "owner": d.owner, "name": d.repo_name, "kind": "secrets", "variables": value,
         "mode": "plan"})
@@ -3141,8 +3287,8 @@ def deploy_list(r):
     first = r.local_ci_first or ""
     if first.startswith("# aleogr-ci 2 "):
         for word in first.split():
-            if word.startswith("deploy=dev:"):
-                listed = word[len("deploy=dev:"):].split("+")
+            if word.startswith("deploy=%s:" % TAKEN_OUT):
+                listed = word[len("deploy=%s:" % TAKEN_OUT):].split("+")
                 return sorted(n for n in set(listed) if n in d.names)
     return []
 
@@ -3156,7 +3302,7 @@ def read_ci(r, caller):
          "workflows": r.values["workflows"], "defaultBranch": r.ci_default_branch,
          "mode": "plan"}
     if r.deploy_list:
-        a.update({"deploy": "dev", "deployComponents": ",".join(r.deploy_list),
+        a.update({"deploy": TAKEN_OUT, "deployComponents": ",".join(r.deploy_list),
                   "project": d.name, "region": d.region})
     r.ci = caller.call(GH, "github_ci-setup", a)
     if _failed(r.ci):
@@ -3286,11 +3432,12 @@ def ci_row(r):
 
 def environment_row(r):
     env = _out(r.environment)
+    item = environment_item(r.env)
     if env.get("exists") is not True:
-        return ("environment dev", "missing", "create")
+        return (item, "missing", "create")
     if env.get("billingLinked") is not True:
-        return ("environment dev", "billing not linked", "repair")
-    return ("environment dev", "exists", NONE)
+        return (item, "billing not linked", "repair")
+    return (item, "exists", NONE)
 
 
 def apis_row(r):
@@ -3500,7 +3647,7 @@ def database_words(r):
 
 
 def database_row(r, earlier):
-    """`earlier`: the rows environment dev, apis, registry, ci identity and services."""
+    """`earlier`: the rows environment, apis, registry, ci identity and services."""
     missing = _out(r.deploy).get("missing") or []
     if (any(row[2] != NONE for row in earlier)
             or any(n in missing for n in r.decl.database_names)):
@@ -3595,8 +3742,8 @@ def address_hows(r):
 
     for a in addresses_read(r) or []:
         if a.mapping == "other":
-            add(a.host, MAPPING_OTHER_HOW % (a.host, a.service, a.service, a.host,
-                                             r.decl.region, r.project_id))
+            add(a.host, in_environment(MAPPING_OTHER_HOW % (
+                a.host, a.service, a.service, a.host, r.decl.region, r.project_id), r.env))
         if a.mapping == "refused":
             add(a.host, MAPPING_REFUSED_HOW % (a.host, a.service, a.host, r.decl.region,
                                                r.project_id))
@@ -3613,6 +3760,8 @@ def secrets_row(r):
     if r.secrets is not None:
         if r.secrets.get("status") == "unchanged":
             return ("ci secrets", "as declared", NONE)
+        # The names github_variables-set gives: those read_secrets passed it, the
+        # environment's own (ci_secret_names).
         return ("ci secrets", "missing: %s" % ", ".join(_out(r.secrets).get("set") or []),
                 "set")
     if identity_row(r)[2] != NONE:
@@ -3620,8 +3769,8 @@ def secrets_row(r):
     return ("ci secrets", "follows the registry", NONE)
 
 
-def _environment_items(d):
-    items = ["environment dev", "apis", "registry", "ci identity"]
+def _environment_items(d, environment):
+    items = [environment_item(environment), "apis", "registry", "ci identity"]
     if d.components:
         items.append("services")
         if d.address_names:
@@ -3632,10 +3781,71 @@ def _environment_items(d):
     return items
 
 
-def rows(r):
-    """The items, in order: [(item, state, action)]. [] on failed."""
-    if r.failure:
+def environment_item(environment):
+    """The name of the row of an environment's GCP project: `environment <name>`."""
+    return "environment %s" % environment
+
+
+# The rows of an environment, but its first (environment_item), by today's names.
+ENVIRONMENT_ROW_ITEMS = ("apis", "registry", "ci identity", "services", UNDECLARED_ITEM,
+                         "addresses", "database", "ci secrets", "removals")
+
+
+def row_name(item, environment):
+    """The name in the table of the row `item` of `environment` (stage 6.3a): dev's rows
+    keep today's names; a row of another environment is the same word followed by a
+    space and the environment's name (`apis hom`), and its first row already names it
+    (`environment hom`). The one place a row's name is built. Also the name of a pending
+    item of that environment."""
+    if environment == "dev" or item == environment_item(environment):
+        return item
+    return "%s %s" % (item, environment)
+
+
+def row_of(name):
+    """The inverse of row_name: (item, environment) of a row of the table, the item by
+    today's name; the environment is None for a row of the project."""
+    for environment in DECLARED_ENVIRONMENTS:
+        if name == environment_item(environment):
+            return name, environment
+    for environment in DECLARED_ENVIRONMENTS[1:]:
+        tail = " " + environment
+        if name.endswith(tail) and name[:-len(tail)] in ENVIRONMENT_ROW_ITEMS:
+            return name[:-len(tail)], environment
+    if name in ENVIRONMENT_ROW_ITEMS:
+        return name, "dev"
+    return name, None
+
+
+def views(r):
+    """The Reads of each declared environment, in order (dev first): the plan's own and
+    its forks ([] without `environments`)."""
+    d = r.decl
+    if d is None or not d.environments:
         return []
+    return [r.view(e) for e in d.environment_names]
+
+
+def later_views(r):
+    """The forks of the environments after the first, for the plan's own Reads; [] for a
+    fork."""
+    return views(r)[1:] if r.main is r else []
+
+
+def view_items(items, environment):
+    """The rows of the project, then those of `environment` by today's names: what
+    Plan.of gives that environment."""
+    out = []
+    for name, state, action in items:
+        item, e = row_of(name)
+        if e is None or e == environment:
+            out.append((item, state, action))
+    return out
+
+
+def project_rows(r):
+    """The rows of the project, in order, from `repository` to `protection` (and the one
+    row of an environment taken out)."""
     d = r.decl
     out = [("repository", "exists", NONE) if r.exists else ("repository", "missing", "create")]
     if not r.exists:
@@ -3645,8 +3855,6 @@ def rows(r):
         if d.components:
             out += [("components", FOLLOWS_CREATION, NONE), ("ci", FOLLOWS_CREATION, NONE)]
         out.append(("protection", FOLLOWS_CREATION, "create"))
-        if d.environments:
-            out += [(i, FOLLOWS_CREATION, NONE) for i in _environment_items(d)]
         return out
 
     decl = declaration_row(r)
@@ -3668,17 +3876,26 @@ def rows(r):
         # Stage 6.1c-2: an environment taken out has one row, and only when something
         # of it was found; the rows of what it held are not printed.
         taken_out = environment_out_row(r)
-        return out + ([taken_out] if taken_out is not None else [])
+        if taken_out is not None:
+            out.append(taken_out)
+    return out
 
-    items = _environment_items(d)
+
+def environment_rows(r):
+    """The rows of the environment r.env, in order, by today's names: each follows the
+    rows of its own environment, never another's."""
+    d = r.decl
+    items = _environment_items(d, r.env)
+    if not r.exists:
+        return [(i, FOLLOWS_CREATION, NONE) for i in items]
     if not counts_in_repository(r):
-        return out + [(i, NOT_CHECKED_MERGE, NONE) for i in items]
+        return [(i, NOT_CHECKED_MERGE, NONE) for i in items]
     env = environment_row(r)
     if env[2] != NONE:
-        return out + [env] + [(i, FOLLOWS_ENVIRONMENT, NONE) for i in items[1:]]
+        return [env] + [(i, FOLLOWS_ENVIRONMENT, NONE) for i in items[1:]]
     apis = apis_row(r)
     if apis[2] != NONE:
-        return out + [env, apis] + [(i, FOLLOWS_APIS, NONE) for i in items[2:]]
+        return [env, apis] + [(i, FOLLOWS_APIS, NONE) for i in items[2:]]
     env_rows = [env, apis, registry_row(r), identity_row(r)]
     if d.components:
         services = services_row(r)
@@ -3698,7 +3915,18 @@ def rows(r):
         if removals is not None:
             # Only when the plan removes something: the last row, as it is made last.
             env_rows.append(removals)
-    return out + env_rows
+    return env_rows
+
+
+def rows(r):
+    """The items, in order: [(item, state, action)]: the project's, then each declared
+    environment's (dev first), named by row_name. [] on failed."""
+    if r.failure:
+        return []
+    out = project_rows(r)
+    for v in views(r):
+        out += [(row_name(i, v.env), s, a) for i, s, a in environment_rows(v)]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -3712,15 +3940,20 @@ def _row(items, name):
     return None
 
 
+def _rows_of(items, item):
+    """The rows `item` of every environment, in the table's order."""
+    return [row for row in items if row_of(row[0])[0] == item]
+
+
 def status(r, items):
     if r.failure:
         return "failed"
     actions = [a for _, _, a in items]
-    database = _row(items, "database")
-    shared = database is not None and database[1] == SHARED_PLATFORM
     if all(a == NONE for a in actions):
-        # Stage 6.2b: the grants not read hold the plan as the shared platform does.
-        held = shared or (database is not None and database[1] == GRANTS_NOT_READ)
+        # Stage 6.2b: the grants not read hold the plan as the shared platform does, in
+        # any environment.
+        held = any(row[1] in (SHARED_PLATFORM, GRANTS_NOT_READ)
+                   for row in _rows_of(items, "database"))
         return "pending" if held else "unchanged"
     if _row(items, "repository")[2] == "create":
         return "would-create"
@@ -3808,7 +4041,7 @@ def grants_lines(r):
     grants = o.get("grants")
     if not isinstance(grants, dict):
         return []
-    database = r.decl.database(ENVIRONMENT)
+    database = r.decl.database(r.env)
     if grants.get("read") is False:
         if grants.get("why") in GRANTS_ADMIN_WHYS:
             return [GRANTS_NOT_READ_LINE % database, GRANTS_ADMIN_LINE]
@@ -3845,7 +4078,7 @@ def database_output(r, items):
     components = _row(items, "components")
     start = bool(state == "stopped" and row is not None and row[2] == "create"
                  and not (components is not None and components[1] == NEEDS_GO))
-    return {"name": d.database(ENVIRONMENT), "instanceState": state, "start": start,
+    return {"name": d.database(r.env), "instanceState": state, "start": start,
             "components": list(d.database_names)}
 
 
@@ -3911,13 +4144,41 @@ def not_declared_found(r):
             found.setdefault(h, {"mapping": False, "types": []})["mapping"] = True
     if r.listed_records_state == RECORDS_READ:
         for name, kind in _listed_records(r.listed_records, r.listed_domain) or []:
-            if name not in declared:
+            if name not in declared and records_environment(r, name):
                 types = found.setdefault(name, {"mapping": False, "types": []})["types"]
                 if kind not in types:
                     types.append(kind)
     return [{"host": h, "mapping": found[h]["mapping"],
              "record": ", ".join(sorted(found[h]["types"])) or None}
             for h in sorted(found)]
+
+
+def host_environment(host, project, domain):
+    """The environment an address of `project` under `domain` names by the label just
+    before the domain (`<project>-...-<environment>`), or None."""
+    if not host.endswith("." + domain):
+        return None
+    label = host[:-len(domain) - 1].split(".")[-1]
+    for environment in DECLARED_ENVIRONMENTS:
+        if label.startswith(project + "-") and label.endswith("-" + environment):
+            return environment
+    return None
+
+
+def records_environment(r, name):
+    """Whether a DNS record marked with the project, listed by cloudflare_record-list
+    (which lists the project's records of every environment), is told in r's
+    environment (stage 6.3a): with one environment declared, every one; with more, the
+    names of r's environment, and in the first environment's also those that name no
+    declared environment, so that each record is told once, by one environment."""
+    d = r.decl
+    environments = d.environment_names
+    if len(environments) < 2:
+        return True
+    named = host_environment(name, d.name, r.listed_domain)
+    if named in environments:
+        return named == r.env
+    return r.env == environments[0]
 
 
 def not_declared(r):
@@ -3948,7 +4209,7 @@ def not_declared_lines(r, removal=None):
     out = []
     unread = []
     if listed_mappings(r) is None:
-        unread.append(MAPPINGS_UNREAD)
+        unread.append(in_environment(MAPPINGS_UNREAD, r.env))
     if r.listed_records_state == RECORDS_FAILED:
         unread.append(RECORDS_UNREAD % r.decl.name)
     if unread:
@@ -4014,7 +4275,7 @@ def removes_lines(r):
     the stopped instance; then what stays, and why."""
     components, hosts = removed_components(r), removes(r)
     pieces = leftover_pieces(r)
-    confirmation = ",".join(removal_entries(r))
+    confirmation = ",".join(confirmed_removes(r))
     out = []
     if components or hosts:
         what = ["the component %s (%s)" % (n, _pieces_text(r, n, pieces[n]))
@@ -4083,7 +4344,7 @@ def leftover_lines(r):
     if result is not None:
         o = _out(result)
         if _failed(result):
-            out.append(DATABASE_UNREAD_LINE % d.database(ENVIRONMENT))
+            out.append(DATABASE_UNREAD_LINE % d.database(r.env))
         elif o.get("state") in (REMOVABLE, "not-read") and o.get("copies") != AS_DECLARED:
             out.append(COPIES_NOT_READY_LINE)
     for result in (r.images_listed, r.images_removal):
@@ -4196,15 +4457,21 @@ def folder_removes(r, caller):
             domain = Defaults(caller.defaults_path()).get("domain", "str")
         except Invalid:
             return None
-    copy = {"name": d.name,
-            "components": [{"name": n, "address": a}
-                           for n, a in sorted(r.repository_addresses.items())
-                           if a in ADDRESS_VALUES],
-            "environments": {ENVIRONMENT: {"tenants": [
-                t for t in (r.repository_tenants or []) if _TENANT.fullmatch(t)]}}}
-    declared = set(h for _c, h, _s in declared_hosts(d, ENVIRONMENT, domain))
-    taken = [(c, h) for c, h, _s in declared_hosts(copy, ENVIRONMENT, domain)
-             if h not in declared and _HOST.fullmatch(h)]
+    # Every environment the folder declares, dev first (stage 6.3a); for an environment
+    # taken out, dev's.
+    environments = d.environment_names or [TAKEN_OUT]
+    taken = []
+    for environment in environments:
+        copy = {"name": d.name,
+                "components": [{"name": n, "address": a}
+                               for n, a in sorted(r.repository_addresses.items())
+                               if a in ADDRESS_VALUES],
+                "environments": {environment: {"tenants": [
+                    t for t in (copy_tenants(r, environment) or [])
+                    if _TENANT.fullmatch(t)]}}}
+        declared = set(h for _c, h, _s in declared_hosts(d, environment, domain))
+        taken += [(c, h) for c, h, _s in declared_hosts(copy, environment, domain)
+                  if h not in declared and _HOST.fullmatch(h)]
     for c, h in taken:
         r.copy_hosts.setdefault(c, [])
         if h not in r.copy_hosts[c]:
@@ -4247,7 +4514,9 @@ def database_off_lines(r):
         if c["database"] and x and x[0].get("database") is not True:
             out.append(ACCESS_FOLDER_LINE % c["name"])
     if r.repository_database_components and not d.database_components:
-        out.append(DATABASE_FOLDER_LINE % d.database(ENVIRONMENT))
+        # One line per environment the folder declares, dev first.
+        for environment in d.environment_names:
+            out.append(DATABASE_FOLDER_LINE % d.database(environment))
     return out
 
 
@@ -4285,7 +4554,75 @@ def component_removes_lines(r):
     return out
 
 
+# The keys of outputs that are the project's: the block of a later environment
+# (outputs.environments) is the same function's block on its fork without them.
+PROJECT_OUTPUTS = ("project", "repository", "visibility", "exposes", "items", "generate",
+                   "checks", "changed", "repositoryEnvironments",
+                   "repositoryDatabaseComponents", "ciDeployComponents", "defaultBranch",
+                   "repositoryAddresses", "settingsFile", "repositoryPublic",
+                   "folderRemoves", "componentsRemoved", "closes")
+
+
 def outputs(r, items):
+    """The result block: environment_outputs of the first environment, today's block for
+    dev, byte for byte. With a later environment declared (stage 6.3a) it gains
+    `environments`, {name: that environment's block without the project's keys}, and
+    `removes` and `opens` become the union of every environment's, each name once, in
+    today's order: they are what a confirmation is compared with."""
+    out = environment_outputs(r, items)
+    later = later_views(r)
+    if not later or r.failure is not None:
+        return out
+    every = [r] + later
+    out["environments"] = dict(
+        (v.env, dict((k, x) for k, x in environment_outputs(v, view_items(items, v.env))
+                     .items() if k not in PROJECT_OUTPUTS)) for v in later)
+    union = union_removes(every)
+    if union:
+        out["removes"] = union
+    if r.decl.public_names:
+        out["opens"] = confirmed_opens(r)
+    return out
+
+
+def union_removes(every):
+    """The union of the removal_entries of the Reads of `every` environment, each name
+    once, in today's order: the components (no longer declared, and the declared ones
+    whose database access goes), sorted; then each environment's database, in the
+    environments' order; then the hosts, sorted."""
+    components, databases, hosts = set(), [], set()
+    for v in every:
+        if not removal_entries(v):
+            continue
+        components |= set(removed_components(v) + access_removed(v))
+        database = database_removed(v)
+        if database and database not in databases:
+            databases.append(database)
+        hosts |= set(removes(v))
+    return sorted(components) + databases + sorted(hosts)
+
+
+def confirmed_removes(r):
+    """What confirmRemove must name, whole: the union of every declared environment's
+    removal_entries (union_removes) when there is more than one, else r's own."""
+    later = later_views(r.main)
+    if not later:
+        return removal_entries(r)
+    return union_removes([r.main] + later)
+
+
+def confirmed_opens(r):
+    """What confirmPublic must name, whole: the union of every declared environment's
+    opens, sorted, when there is more than one, else r's own."""
+    later = later_views(r.main)
+    if not later:
+        return opens(r)
+    return sorted(set(n for v in [r.main] + later for n in opens(v)))
+
+
+def environment_outputs(r, items):
+    """The result block of the environment r.env, with `items` the project's rows and
+    that environment's by today's names."""
     d = r.decl
     failed = r.failure is not None
     environment = None
@@ -4293,22 +4630,22 @@ def outputs(r, items):
         pid = None
         if r.environment is not None and _out(r.environment).get("exists") is True:
             pid = _out(r.environment).get("projectId")
-        environment = {"name": "dev", "projectId": pid}
+        environment = {"name": r.env, "projectId": pid}
     elif d is not None and not failed and r.environment_out and environment_found(r) \
             and project_checked(r) is not None and project_checked(r)[0] != "absent":
         # Stage 6.1c-2: the GCP project of an environment taken out, while it is there.
-        environment = {"name": ENVIRONMENT, "projectId": r.project_id}
+        environment = {"name": TAKEN_OUT, "projectId": r.project_id}
     elif d is not None and failed and environment_closes(r):
         # A plan that failed after it read the services of an environment taken out:
         # the GCP project they are open in, for project-apply's close and nothing else.
-        environment = {"name": ENVIRONMENT, "projectId": r.project_id}
+        environment = {"name": TAKEN_OUT, "projectId": r.project_id}
     ci_ran = r.ci is not None and not _failed(r.ci)
     out = _outputs(r, items, d, environment, ci_ran)
     if d is not None and d.address_names and not failed:
         # Only for a declaration with an address: without one the block is what it was.
         out["addresses"] = addresses_output(r)
         out["repositoryAddresses"] = r.repository_addresses
-        if tenants(d, ENVIRONMENT):
+        if tenants(d, r.env):
             # Only for a declaration with tenants: the tenants of the repository's copy
             # (None when the copy could not be read).
             out["repositoryTenants"] = r.repository_tenants
@@ -4372,7 +4709,7 @@ def public_lines(r):
     out = []
     opening = opens(r)
     if opening:
-        out.append(OPENS_LINE % (", ".join(opening), ",".join(opening)))
+        out.append(OPENS_LINE % (", ".join(opening), ",".join(confirmed_opens(r))))
         for n in opening:
             out.append(OPENS_AT_LINE % (n, ", ".join(public_addresses(r, n))))
     for n in r.decl.public_names:
@@ -4469,9 +4806,34 @@ def _attention_item(result):
     return pending[0] if pending else None
 
 
-def pending(r, items):
+def pending(r, items, later=True):
+    """The pending items: the project's, then r's environment's, then (`later`, the
+    plan's own Reads only) those of each later environment, each named by
+    pending_name."""
     if r.failure:
         return [pending_item(r.failure.item, r.failure.how)]
+    out = []
+
+    def add(item):
+        if item is not None and item not in out:
+            out.append(item)
+    for x in project_pending(r, items) + environment_pending(r, items):
+        add(x)
+    for v in later_views(r) if later else []:
+        for x in environment_pending(v, view_items(items, v.env)):
+            add(dict(x, item=pending_name(x["item"], v.env)))
+    return out
+
+
+def pending_name(item, environment):
+    """The name of a pending item of `environment`: row_name's, but for an address's,
+    whose host already names its environment."""
+    if item.startswith("address: "):
+        return item
+    return row_name(item, environment)
+
+
+def project_pending(r, items):
     out = []
 
     def add(item):
@@ -4500,6 +4862,17 @@ def pending(r, items):
                     add(p)
     if components is not None and components[1] == NEEDS_GO:
         add(pending_item("go", GO_HOW))
+    return out
+
+
+def environment_pending(r, items):
+    """The pending items of the environment r.env, by today's names, with `items` its
+    rows by today's names."""
+    out = []
+
+    def add(item):
+        if item is not None and item not in out:
+            out.append(item)
     registry = _row(items, "registry")
     if registry is not None and registry[2] == "fix by hand":
         add(pending_item("registry", registry_how(r, registry[1])))
@@ -4516,20 +4889,21 @@ def pending(r, items):
         for host, how, _line in address_hows(r):
             add(pending_item("address: %s" % host, how))
     taken_out = _row(items, ENVIRONMENT_ITEM)
-    if taken_out is not None and taken_out[1] == TAKEN_OUT and taken_out[2] == "fix by hand":
+    if (taken_out is not None and taken_out[1] == TAKEN_OUT_STATE
+            and taken_out[2] == "fix by hand"):
         add(pending_item(ENVIRONMENT_ITEM, ENVIRONMENT_HOW))
     database = _row(items, "database")
     if database is not None and database[1] == TOO_LONG:
         for n, length in too_long_users(r):
-            add(pending_item("database", TOO_LONG_HOW % (n, length)))
+            add(pending_item("database", in_environment(TOO_LONG_HOW % (n, length), r.env)))
     if database is not None and database[1] == SHARED_PLATFORM:
         add(pending_item("database", SHARED_HOW % ", ".join(r.decl.database_names)))
     if database is not None and database[1] == ATTENTION:
-        add(pending_item("database", GRANTS_ATTENTION_HOW % r.decl.database(ENVIRONMENT)))
+        add(pending_item("database", GRANTS_ATTENTION_HOW % r.decl.database(r.env)))
     if database is not None and database[1] == GRANTS_NOT_READ:
         g = grants_judged(r) or {}
         add(pending_item("database", (GRANTS_ADMIN_HOW if g.get("why") in GRANTS_ADMIN_WHYS
-                                      else GRANTS_AGAIN_HOW) % r.decl.database(ENVIRONMENT)))
+                                      else GRANTS_AGAIN_HOW) % r.decl.database(r.env)))
     return out
 
 
@@ -4541,25 +4915,51 @@ def resources(r):
 
 class Plan(object):
     """What the plan decided: the Reads it came from, the rows, the status, the outputs,
-    the pending items and the resources. project-apply takes this object."""
+    the pending items and the resources. project-apply takes this object.
 
-    def __init__(self, reads, items, status, outputs, pending, resources):
+    `environments`: the declared environments, dev first ([] without `environments`).
+    of(environment) gives one environment's plan; project-apply reads an environment only
+    through it."""
+
+    def __init__(self, reads, items, status, outputs, pending, resources,
+                 environments=None):
         self.reads = reads
         self.items = items
         self.status = status
         self.outputs = outputs
         self.pending = pending
         self.resources = resources
+        self.environments = list(environments or [])
+        self._of = {}
 
     @property
     def failure(self):
         return self.reads.failure
 
+    def of(self, environment):
+        """The plan of one declared environment: its `reads`, its `outputs`
+        (environment_outputs on its Reads) and its `pending` (the project's and its own,
+        by today's names), and as `items` the project's rows followed by its own rows by
+        today's names (view_items). The status is judged on those rows. The plan itself
+        for a declaration with one environment, and for a failed plan."""
+        if environment not in self.environments:
+            raise ValueError("not a declared environment: %r" % (environment,))
+        if self.failure is not None or len(self.environments) == 1:
+            return self
+        if environment not in self._of:
+            v = self.reads.view(environment)
+            items = view_items(self.items, environment)
+            self._of[environment] = Plan(
+                v, items, status(v, items), environment_outputs(v, items),
+                pending(v, items, later=False), self.resources, [environment])
+        return self._of[environment]
+
 
 def decide(r):
     items = rows(r)
+    environments = r.decl.environment_names if r.decl is not None else []
     return Plan(r, items, status(r, items), outputs(r, items), pending(r, items),
-                resources(r))
+                resources(r), environments)
 
 
 def plan(args, ctx, caller=None, again=None):
@@ -4613,13 +5013,33 @@ def _lines_under(p):
     if ci is not None and ci[2] == "generate" and d.environments:
         listed = r.deploy_list or []
         if listed:
-            out.append("ci.yml is generated with the deploy jobs of dev for %s."
-                       % ", ".join(listed))
+            out.append("ci.yml is generated with the deploy jobs of %s for %s."
+                       % (TAKEN_OUT, ", ".join(listed)))
         else:
             out.append("ci.yml is generated without deploy jobs.")
         later = [n for n in d.names if n not in listed]
         if later:
             out.append("The deploy job of %s comes once its service exists." % ", ".join(later))
+    out += environment_lines(p, out)
+    for environment in getattr(p, "environments", [])[1:]:
+        lines = environment_lines(p.of(environment), out, project=False)
+        if lines:
+            out += ["In %s:" % environment] + lines
+    return out
+
+
+def environment_lines(p, said, project=True):
+    """The lines under the table of the environment of p.reads, p being its plan (Plan.of):
+    its rows' lines, by the same functions as dev's. `project`: also the lines of the
+    project that today's order puts among them (a route to add by hand, Go to install):
+    the first environment's only. `said`: the lines already said, so that the start of
+    the shared instance is said once."""
+    r = p.reads
+    d = r.decl
+    items = p.items
+    row = (lambda name: _row(items, name))
+    components = row("components")
+    out = []
     for name in ("registry", "ci identity"):
         x = row(name)
         if x is not None and x[2] == "fix by hand":
@@ -4641,7 +5061,7 @@ def _lines_under(p):
     else:
         out += not_declared_lines(r)
         out += undeclared_lines(r)
-    for c, res in r.go_setup:
+    for c, res in r.go_setup if project else []:
         if c.get("database") is True and _out(res).get("route") == "manual":
             out.append(ROUTE_LINE % c["path"])
     database = row("database")
@@ -4654,7 +5074,7 @@ def _lines_under(p):
         out += grants_lines(r)
         if database[2] == "create":
             if state == "stopped" and components[1] != NEEDS_GO:
-                if START_LINE not in out:  # said once, with a removal's start too
+                if START_LINE not in out + said:  # said once, with a removal's start too
                     out.append(START_LINE)
             elif state == "starting":
                 out.append(STARTING_LINE)
@@ -4666,7 +5086,7 @@ def _lines_under(p):
             out.append(BEFORE_START_LINE)
         if database[1] == "differs: settings":
             out.append(SETTINGS_ONLY_LINE)
-    if components is not None and components[1] == NEEDS_GO:
+    if project and components is not None and components[1] == NEEDS_GO:
         out.append(GO_LINE % ", ".join(modules_to_add(r)))
     if database is not None and database[1] == SHARED_PLATFORM:
         out.append(SHARED_PLATFORM_LINE % ", ".join(d.database_names))
@@ -4745,12 +5165,12 @@ REST_OF = "the rest of %s"
 
 def _last_line(p):
     items = p.items
-    database = _row(items, "database")
+    databases = _rows_of(items, "database")
     acting = [row for row in items if row[2] != NONE]
     if not acting:
-        if database is not None and database[1] == SHARED_PLATFORM:
+        if any(row[1] == SHARED_PLATFORM for row in databases):
             return NOTHING_FOR_DATABASE
-        if database is not None and database[1] == GRANTS_NOT_READ:
+        if any(row[1] == GRANTS_NOT_READ for row in databases):
             return NOTHING_GRANTS_NOT_READ
         return NOTHING_TO_DO
     owners = [row for row in acting if row[2] in OWNER_ACTIONS]
@@ -4759,7 +5179,8 @@ def _last_line(p):
     # The row addresses that needs attention for one host while another is plainly
     # missing is both: project-apply makes what is missing, and the rest is the
     # owner's. It counts on both sides, and is named as `the rest of addresses`.
-    both = [row[0] for row in owners if row[0] == "addresses" and makes_addresses(p)]
+    both = [row[0] for row in owners if row_of(row[0])[0] == "addresses"
+            and makes_addresses(p if row[0] == "addresses" else p.of(row_of(row[0])[1]))]
     made += len(both)
     head = "%d item%s %s an action other than none" % (n, "" if n == 1 else "s",
                                                      "has" if n == 1 else "have")

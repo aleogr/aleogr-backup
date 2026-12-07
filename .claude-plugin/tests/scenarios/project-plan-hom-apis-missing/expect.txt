@@ -1,0 +1,17 @@
+# hom's GCP project exists with billing, but sts.googleapis.com is not enabled in it: the row
+# apis hom has one API to enable, the rows of hom after it follow it, and nothing else of hom
+# is read. dev, whose APIs are all on, is as declared.
+CALLED ^services list --enabled --project=aleogr-hom-demo-ab12
+NOT_CALLED ^(artifacts|iam)( .*)?aleogr-hom-demo-ab12
+NOT_CALLED ^run services .*aleogr-hom-demo-ab12
+OUTPUT ^\| apis \| enabled \| none \|$
+OUTPUT ^\| services \| as declared \| none \|$
+OUTPUT ^\| environment hom \| exists \| none \|$
+OUTPUT ^\| apis hom \| to enable: 1 \| enable \|$
+OUTPUT ^\| registry hom \| follows the apis \| none \|$
+OUTPUT ^\| ci identity hom \| follows the apis \| none \|$
+OUTPUT ^\| services hom \| follows the apis \| none \|$
+OUTPUT ^\| ci secrets hom \| follows the apis \| none \|$
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}
+OUTPUT "status": "would-update"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

@@ -1,0 +1,30 @@
+# dev and hom are both as declared: one table, the rows of dev by today's names and those
+# of hom after them, each followed by ` hom`; nothing to do. Each environment is read in
+# its own GCP project, dev first: no call for hom names dev's project, and the CI secrets
+# of hom are compared by their own names.
+CALLED ^projects list .*labels\.aleogr-environment=dev
+CALLED ^projects list .*labels\.aleogr-environment=hom
+ORDER labels\.aleogr-environment=dev >> labels\.aleogr-environment=hom
+CALLED ^artifacts repositories describe demo --location=us-central1 --project=aleogr-hom-demo-ab12
+CALLED ^iam workload-identity-pools providers describe github --project=aleogr-hom-demo-ab12
+CALLED ^run services describe demo-api --project=aleogr-hom-demo-ab12
+CALLED ^run services describe demo-web --project=aleogr-hom-demo-ab12
+OUTPUT ^\| environment dev \| exists \| none \|$
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT ^\| environment hom \| exists \| none \|$
+OUTPUT ^\| apis hom \| enabled \| none \|$
+OUTPUT ^\| registry hom \| as declared \| none \|$
+OUTPUT ^\| ci identity hom \| as declared \| none \|$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^\| ci secrets hom \| as declared \| none \|$
+OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \},$
+OUTPUT "item": "ci secrets hom", "state": "as declared", "action": "none" \}\s*$
+OUTPUT "environment": \{ "name": "dev", "projectId": "aleogr-dev-demo-ab12" \}
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}
+OUTPUT "GCP_PROJECT_ID": "aleogr-hom-demo-ab12"
+OUTPUT "repositoryEnvironments": \["dev", "hom"\]
+OUTPUT ^nothing to do$
+OUTPUT_NOT ^In hom:
+OUTPUT "status": "unchanged"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable
+OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|variables-set)"

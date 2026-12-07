@@ -488,7 +488,7 @@ def address_batches(hosts):
 def removal_row(row):
     """A row of what the plan removes, which only confirmRemove confirms: `removals`
     (stage 6.1a), or the one row of an environment taken out (stage 6.1c-2)."""
-    return row[0] == "removals" or (row[0] == PP.ENVIRONMENT_ITEM and row[1] == PP.TAKEN_OUT)
+    return row[0] == "removals" or (row[0] == PP.ENVIRONMENT_ITEM and row[1] == PP.TAKEN_OUT_STATE)
 
 
 def owner_row(plan, row):
@@ -762,7 +762,7 @@ def _valid_environment(e):
         return True
     if not isinstance(e, dict) or set(e) != set(new_environment("", None, [], [], "")):
         return False
-    if e["name"] != PP.ENVIRONMENT:
+    if e["name"] != PP.TAKEN_OUT:
         return False
     pid = e["projectId"]
     if pid is not None and not (isinstance(pid, str) and PROJECT_ID_RE.fullmatch(pid)):
@@ -1711,7 +1711,7 @@ class Apply(object):
         environment = p.outputs.get("environment")
         environment = environment if isinstance(environment, dict) else {}
         name, project_id = environment.get("name"), environment.get("projectId")
-        if name != PP.ENVIRONMENT or not isinstance(project_id, str) \
+        if name != PP.TAKEN_OUT or not isinstance(project_id, str) \
                 or not PROJECT_ID_RE.fullmatch(project_id) \
                 or common.environment_of(project_id, d.name) != name:
             stop([])
@@ -2345,7 +2345,7 @@ class Apply(object):
         listed = self.first.outputs.get("repositoryAddresses")
         if listed is None or any(listed.get(n) != v for n, v in declared.items()):
             return True
-        named = PP.tenants(self.decl(), PP.ENVIRONMENT)
+        named = PP.tenants(self.decl(), PP.TAKEN_OUT)
         if not named:
             return False
         copy = self.first.outputs.get("repositoryTenants")
@@ -2539,7 +2539,7 @@ class Apply(object):
             kind = d.addresses.get(n)
             if kind and isinstance(copy_addresses, dict) and copy_addresses.get(n) == kind:
                 # The address is the repository's already: only the tenants added.
-                new = [t for t in PP.tenants(d, PP.ENVIRONMENT)
+                new = [t for t in PP.tenants(d, PP.TAKEN_OUT)
                        if not isinstance(listed, list) or t not in listed]
                 hosts = [h for h in hosts if n == holder and h.split(".")[0] in new]
             if hosts:
@@ -3128,7 +3128,7 @@ class Apply(object):
         planned = dict((a.get("host"), a) for a in p.outputs.get("addresses") or []
                        if isinstance(a, dict))
         # Only the hosts whose own state allows a write: nothing of them needs attention.
-        hosts = [x for x in PP.declared_hosts(d, PP.ENVIRONMENT, v["domain"])
+        hosts = [x for x in PP.declared_hosts(d, PP.TAKEN_OUT, v["domain"])
                  if writable(planned.get(x[1]))]
         if not hosts:
             return
@@ -3737,7 +3737,7 @@ class Apply(object):
           when that word is `removable`, and it is taken as `kept` when this module
           takes less than the plan found: a host not removable, a piece or a database
           the plan names and the rules here refuse, or no id."""
-        name = PP.ENVIRONMENT
+        name = PP.TAKEN_OUT
         o = p.outputs.get("removal")
         o = o if isinstance(o, dict) else {}
         e = o.get("environment")

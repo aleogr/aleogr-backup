@@ -1,0 +1,13 @@
+# The repository holds the four CI secrets of dev and none of hom: ci secrets hom names the four
+# GCP_HOM_* secrets, as github_variables-set names them, to set; ci secrets of dev is as declared. A secret
+# of dev is never named for hom, and the line of the comparison by name is said for hom.
+CALLED ^gh secret list --repo example-org/demo --json name$
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT ^\| ci secrets hom \| missing: GCP_HOM_CI_ACCOUNT, GCP_HOM_IMAGE_PATH, GCP_HOM_PROJECT_ID, GCP_HOM_WIF_PROVIDER \| set \|$
+OUTPUT "item": "ci secrets hom", "state": "missing: GCP_HOM_CI_ACCOUNT, GCP_HOM_IMAGE_PATH, GCP_HOM_PROJECT_ID, GCP_HOM_WIF_PROVIDER", "action": "set"
+OUTPUT_NOT ci secrets hom \| missing: .*GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)
+OUTPUT ^In hom:$
+OUTPUT ^The CI secrets are compared by name only: a secret's value cannot be read back\.$
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "status": "would-update"
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
