@@ -1,0 +1,11 @@
+# No service of dev exists yet, so ci.yml (version 1, as declared) has no deploy job: a
+# promotion would deploy nothing to hom. Pending, project-apply first; nothing is written or
+# proposed.
+OUTPUT ^No component has a deploy job in ci\.yml, so a promotion would deploy nothing to hom\. Nothing was changed\.$
+OUTPUT ^run /aleogr:project-apply confirm=yes first, then /aleogr:project-promote$
+OUTPUT "status": "pending"
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 1 
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

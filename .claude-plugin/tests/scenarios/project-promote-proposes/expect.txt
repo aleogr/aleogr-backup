@@ -1,0 +1,37 @@
+# dev and hom are declared, hom with no version and both its services made (they still run the
+# placeholder image); the folder is the head 1111111 of main, whose latest run of ci.yml on a
+# push ended in success, and ci.yml (version 2) is as declared. The promotion writes the
+# version of hom in the declaration, has github_ci-setup write the version-3 file with the jobs
+# of hom of api and web at that commit, the workflows pinned at their latest commit
+# (ref=latest), and proposes the two files in one pull request titled after the commit, whose
+# note says what the merge does. Nothing is deployed and nothing is merged. The order: the
+# plan, the read of the run, github_ci-setup, the pull request (the write of the declaration
+# is between the read and github_ci-setup: unit/test_project_promote.py pins it).
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{ "version": "1{40}" \} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web project=demo branch=main region=us-central1 promoted=1{40} hom=api:services/api\+web:web$
+FILE .github/workflows/ci.yml ^  deploy-api-hom:$
+FILE .github/workflows/ci.yml ^  deploy-web-hom:$
+FILE .github/workflows/ci.yml ^      ref: "1{40}"$
+FILE .github/workflows/ci.yml ^    uses: aleogr/aleogr/\.github/workflows/deploy-cloud-run\.yml@3{40}$
+CALLED ^gh api repos/example-org/demo/actions/workflows/ci\.yml/runs\?branch=main&event=push&per_page=1$
+CALLED ^gh api repos/aleogr/aleogr/commits/main$
+CALLED ^git add -- \.aleogr/project\.json \.github/workflows/ci\.yml$
+CALLED ^git commit -m Promote 1111111 to hom -- \.aleogr/project\.json \.github/workflows/ci\.yml$
+CALLED ^gh pr create --repo example-org/demo --base main --head aleogr/change-[a-z0-9]{6} --title Promote 1111111 to hom --body Proposed by aleogr\. Merging this deploys api and web to hom, built from the commit 1{40}\. Because it changes ci\.yml, the merge also runs the checks and the dev deploys of every component\.$
+COUNT 1 ^gh pr create
+AT_MOST 1 ^gh pr create
+ORDER ^gh --version >> ^gh api repos/example-org/demo/actions/workflows/ci\.yml/runs
+ORDER ^gh api repos/example-org/demo/actions/workflows/ci\.yml/runs >> ^gh api repos/aleogr/aleogr/commits/main
+ORDER ^gh api repos/aleogr/aleogr/commits/main >> ^gh pr create
+NOT_CALLED ^git show|^git diff
+NOT_CALLED ^gh pr merge|^gh api .*--method|^gh workflow|^gh run
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT ^github_ci-setup: updated$
+OUTPUT ^github_pull-request-open: created$
+OUTPUT ^This pull request promotes the commit 1111111 \(1{40}\) to hom, for api and web\.$
+OUTPUT ^Merging it deploys api and web to hom, built from that commit; because ci\.yml changes, the merge also runs the checks and the dev deploys of every component\. Nothing is deployed before the merge, which is the owner's\.$
+OUTPUT ^https://github\.com/example-org/demo/pull/7$
+OUTPUT "status": "updated"
+OUTPUT "commit": "1{40}"
+OUTPUT "components": \["api", "web"\]
+OUTPUT "item": "pull request #7 is open"

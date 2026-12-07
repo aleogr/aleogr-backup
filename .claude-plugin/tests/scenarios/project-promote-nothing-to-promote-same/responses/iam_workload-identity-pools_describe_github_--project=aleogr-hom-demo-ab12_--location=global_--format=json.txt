@@ -1,0 +1,4 @@
+{
+  "name": "projects/223456789012/locations/global/workloadIdentityPools/github",
+  "state": "ACTIVE"
+}

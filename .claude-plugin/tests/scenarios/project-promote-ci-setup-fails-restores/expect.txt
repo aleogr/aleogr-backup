@@ -1,0 +1,15 @@
+# Everything is ready, the declaration is written, then github_ci-setup fails (the head of the
+# workflows repository, which ref=latest needs, cannot be read). Both files are put back byte
+# for byte, nothing is left written, and nothing is proposed.
+CALLED ^gh api repos/aleogr/aleogr/commits/main$
+SAME_FILE .aleogr/project.json .claude-plugin/tests/scenarios/project-promote-ci-setup-fails-restores/files/.aleogr/project.json
+SAME_FILE .github/workflows/ci.yml .claude-plugin/tests/scenarios/project-promote-ci-setup-fails-restores/files/.github/workflows/ci.yml
+NOT_CALLED ^gh pr create
+NOT_CALLED ^git (switch|add|commit|config|-c credential)
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT ^The head of the branch main of aleogr/aleogr could not be read: 
+OUTPUT ^The declaration and ci\.yml were put back as they were: nothing is left written in this folder\.$
+OUTPUT fix the cause, then run /aleogr:project-promote again$
+OUTPUT_NOT ^github_
+OUTPUT "status": "failed"
+OUTPUT "commit": null

@@ -1,0 +1,11 @@
+# The run of ci.yml on the head 1111111 has not ended: pending, wait for it; nothing is
+# written or proposed.
+OUTPUT ^The run of ci\.yml on the commit 1111111 has not ended \(in_progress\): https://github\.com/example-org/demo/actions/runs/100000012\. Nothing was changed\.$
+OUTPUT ^wait for the run of ci\.yml on the commit 1111111 to end in success, then run /aleogr:project-promote$
+OUTPUT "status": "pending"
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+FILE_NOT .github/workflows/ci.yml -hom:
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_
