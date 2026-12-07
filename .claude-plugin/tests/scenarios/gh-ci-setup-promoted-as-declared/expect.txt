@@ -1,0 +1,8 @@
+NOT_CALLED commits/main
+FILE .github/workflows/ci.yml ^    uses: example-org/tooling/\.github/workflows/deploy-cloud-run\.yml@1{40}$
+OUTPUT "local": "as-declared"
+OUTPUT "repositoryAsDeclared": true
+OUTPUT "written": false
+OUTPUT "status": "unchanged"
+OUTPUT "promoted": "a{40}"
+NOT_CALLED ^git (add|commit|push|-c credential)

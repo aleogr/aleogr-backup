@@ -1,0 +1,11 @@
+CALLED ^gh api repos/example-org/tooling/commits/main
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web project=demo branch=main region=us-central1 promoted=a{40} hom=api:api$
+FILE .github/workflows/ci.yml ^  deploy-api-hom:$
+FILE_NOT .github/workflows/ci.yml ^  deploy-web-hom:$
+FILE .github/workflows/ci.yml ^      working-directory: "api"$
+FILE .github/workflows/ci.yml ^      working-directory: "services/api"$
+FILE .github/workflows/ci.yml ^              - 'services/api/\*\*'$
+FILE_NOT .github/workflows/ci.yml ^              - 'api/\*\*'$
+OUTPUT "status": "created"
+OUTPUT "promotedComponents": \["api:api"\]
+NOT_CALLED ^git (add|commit|push|-c credential)
