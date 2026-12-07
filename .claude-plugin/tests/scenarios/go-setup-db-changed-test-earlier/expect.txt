@@ -1,0 +1,13 @@
+# db.go was changed by hand and db_test.go is still the one of before stage 6.2b: the db_test.go
+# of today calls what only the db.go of today has (dbAnswer, createError), so it is not written
+# next to the owner's db.go. Both are left as they are, with the line of the changed db.go.
+OUTPUT "mode": "apply"
+OUTPUT "status": "unchanged"
+OUTPUT "database": "present"
+OUTPUT ^The database check: web/db\.go and web/db_test\.go are already there;
+OUTPUT ^web/db\.go was changed by hand and is left as it is: its check may not say whether tables can be created\.$
+OUTPUT_NOT earlier version|were written|would be
+FILE web/db.go "database: fine\\n"
+SAME_FILE web/db_test.go .claude-plugin/plugins/aleogr-stack-go/files/earlier/db_test.go.tmpl
+FILE_NOT web/db_test.go dbAnswer|createError
+NOT_CALLED ^go

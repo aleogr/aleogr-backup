@@ -23,6 +23,7 @@ Read this first. The design is in [`docs/DESIGN.md`](docs/DESIGN.md): section 17
 - **The owner's plan**: ask how much of the weekly limit is left before each part, and size the work to it.
   - Rules are proven by free tests: scenarios in the direct mode and unit tests.
   - At most five paid model scenarios per part, run once.
+  - Builder agents run on the tier below the most capable model, asked for by its family name and never by an exact version, so that the current version is the one used. The most capable model is kept for the design, the plan, the coordination and the final review. A conversation starts by checking which model serves it, and says so when it is not the most capable.
   - One fresh agent per task; one final review per part; a second round only for a finding about cost, exposure or a write that should not happen.
   - Do small things yourself rather than through an agent.
 

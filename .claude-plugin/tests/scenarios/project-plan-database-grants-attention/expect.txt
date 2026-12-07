@@ -1,6 +1,7 @@
 # Stage 6.2a: a user of another project holds CONNECT on the database and a role nobody
 # declared holds USAGE on its schema: the plan says the database needs attention and relays
-# the skill's two lines as it wrote them. Nothing is changed, and no row or output moves.
+# the skill's two lines as it wrote them. Nothing is changed. Stage 6.2b: the row needs
+# attention, to fix by hand: counted as the owner's, with its item, never acted on.
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
 COUNT 2 ^sql instances execute-sql
@@ -12,12 +13,13 @@ OUTPUT_NOT cannot use the database demo_dev\.
 OUTPUT_NOT The grants of the database demo_dev were not read|Run /aleogr:platform-plan: the platform's database administrator
 NOT_CALLED GRANT|REVOKE
 OUTPUT "item": "services", "state": "as declared", "action": "none" \},\s*$
-OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "database", "state": "needs attention", "action": "fix by hand" \},\s*$
 OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \}\s*$
 OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \}
-OUTPUT nothing to do
-OUTPUT "status": "unchanged"
-OUTPUT_NOT "(grants|open|others)"
+OUTPUT ^1 item has an action other than none: it is the owner's to do \(database\), not project-apply's\.$
+OUTPUT "status": "pending"
+OUTPUT "item": "database", "reason": "manual", "how": "look at the grants of the database demo_dev that the plan names: this tooling does not give them and never changes them; then run /aleogr:project-plan again"
+OUTPUT "databaseGrants": \{ "read": true, "why": null, "open": false, "cannot": \[\], "others": 2 \},$
 # Every database scenario of the plan: the instance is never started or changed, nothing is
 # created, the nested blocks are input only, and no e-mail of a component nor the shared
 # project id reaches the result block.

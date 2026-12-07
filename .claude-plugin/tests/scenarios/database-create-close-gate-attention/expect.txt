@@ -1,0 +1,21 @@
+# The administrator needs attention (it has a key): no SQL write, pending, the item
+# grants and the line of the gate.
+NOT_CALLED --sql=[^S]
+CALLED ^iam service-accounts keys list
+OUTPUT "status": "pending"
+OUTPUT "open": true,$
+OUTPUT "why": "administrator"
+OUTPUT "item": "grants"
+OUTPUT "how": "/aleogr:platform-plan"
+OUTPUT ^The platform's database administrator is not ready: nothing was changed in the database demo_dev\. Run /aleogr:platform-plan\.$
+# Never: the instance changed, a SQL text that is not a read or this skill's own, a
+# second statement, a file, another user, beta.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|^beta|^alpha
+NOT_CALLED --sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --password|set-password|--prompt-for-password
+RESULT_NOT @|gserviceaccount|sql-admin|example\.com
+OUTPUT_NOT runner@example\.com|ERROR:|Failed to impersonate|ExecuteSql|pq: |must be owner
+OUTPUT_NOT @
+NOT_CALLED --sql=(GRANT|REVOKE ALL ON (SCHEMA|DATABASE "demo_dev" FROM "))|^sql users (create|delete)|add-iam-policy-binding
+NOT_CALLED --database=demo_dev

@@ -1,0 +1,10 @@
+{
+  "name": "aleogr-shared",
+  "state": "RUNNABLE",
+  "databaseVersion": "POSTGRES_18",
+  "settings": {
+    "activationPolicy": "ALWAYS",
+    "tier": "db-f1-micro",
+    "dataApiAccess": "ALLOW_DATA_API"
+  }
+}

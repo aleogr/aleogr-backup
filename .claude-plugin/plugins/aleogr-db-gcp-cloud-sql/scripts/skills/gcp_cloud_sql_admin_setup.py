@@ -64,6 +64,19 @@ The rules are this module's, pinned by its unit tests
    `administrator` (a new permission takes a minute or two at Google), the SQL read is
    tried again (at most 5 tries, through ctx.wait()); still refused, the run ends
    `updated` with the state `ready, its database user not read`, never `failed`.
+7. `part=user` (stage 6.2b; its only value, absent is the whole of rules 2 to 6), called
+   by project-apply before anything is made in the instance: the same reads, then
+   - the account absent, `role` or `impersonation` missing, or `needs attention`:
+     nothing is made, status `blocked`, the line NOT_READY first;
+   - the instance not running: nothing is made, status `pending`;
+   - otherwise as rule 6, for the `data api` and the `user` alone, in that order. The
+     account and its two bindings are never made by it, nor their commands built: they
+     stay platform-apply's. `outputs.state` as in every run: only `ready` lets a caller
+     go on.
+8. admin_state(ctx, shared, instance): the reads and the judgement of mode=plan (rules
+   2 to 5, the active account first), for the other skills of this plugin, which call
+   it right before their first SQL write. One copy: run() makes the same reads with the
+   same functions. It writes nothing and waits for nothing.
 
 Google's text is never printed: no line and no block holds what a command printed (a
 refused impersonation names the address of who ran it). The answer never holds the
@@ -84,7 +97,8 @@ WRITES = True  # mode=apply makes the administrator's pieces, through ctx.write 
 PLUGIN = "aleogr-db-gcp-cloud-sql"
 SKILL = "gcp-cloud-sql_admin-setup"
 COST = {"fixed": False, "notes": "the administrator has no cost of its own"}
-ARGUMENTS = ("sharedProjectId", "instance", "mode")
+ARGUMENTS = ("sharedProjectId", "instance", "mode", "part")
+PART_USER = "user"  # the only value of `part`
 
 LOGIN_ROLE = "roles/cloudsql.instanceUser"
 ACT_AS_ROLE = "roles/iam.serviceAccountTokenCreator"
@@ -209,6 +223,11 @@ HOW_ATTENTION = ("look at the platform's database administrator in the IAM pages
                  "project (its service account, its keys, its roles and who may act as it) and "
                  "at the users of the shared instance: this tooling never changes what it did "
                  "not make")
+NOT_READY = "The platform's database administrator is not ready: run /aleogr:platform-plan."
+HOW_NOT_READY = "/aleogr:platform-plan, then /aleogr:platform-apply"
+NOT_RUNNING_REASON = ("The shared instance is %s: the Data API and the administrator's database "
+                      "user are made only while it runs.")
+HOW_NOT_RUNNING = "start the shared instance, then " + AGAIN
 HOW_FAILED = "read the state (the same arguments with mode=plan), fix what it names, then " \
              + AGAIN
 ITEM = "database admin"
@@ -235,6 +254,8 @@ def validate(args):
                         "starting with a letter.")
     if "mode" in args and args["mode"] not in ("plan", "apply"):
         problems.append("mode must be plan or apply.")
+    if "part" in args and args["part"] != PART_USER:
+        problems.append("part must be user.")
     return problems
 
 
@@ -323,11 +344,14 @@ def user_write(shared, instance):
             "--type=cloud_iam_service_account", "--database-roles=cloudsqlsuperuser", "--quiet"]
 
 
-def writes_of(shared, instance, member):
-    """The five writes, by piece, in the order of the pieces."""
-    return {ACCOUNT: account_write(shared), ROLE: role_write(shared),
-            IMPERSONATION: impersonation_write(shared, member),
-            DATA_API: data_api_write(shared, instance), USER: user_write(shared, instance)}
+def writes_of(shared, instance, member, pieces=PIECES):
+    """The writes of `pieces` (the five by default), by piece. Only those asked for are
+    built: part=user never builds the account's create nor a binding."""
+    build = {ACCOUNT: lambda: account_write(shared), ROLE: lambda: role_write(shared),
+             IMPERSONATION: lambda: impersonation_write(shared, member),
+             DATA_API: lambda: data_api_write(shared, instance),
+             USER: lambda: user_write(shared, instance)}
+    return dict((p, build[p]()) for p in pieces)
 
 
 # ---------------------------------------------------------------------------
@@ -551,6 +575,53 @@ def judge(ctx, shared, instance, member):
     return j
 
 
+def read_member(ctx):
+    """The first read: the member of the active account, or None when it is not read."""
+    c = ctx.read(active_account_command())
+    account = c.out.strip() if c.ok else ""
+    return member_of(account) if account else None
+
+
+def admin_state(ctx, shared, instance):
+    """The state of the platform's database administrator, by the reads and the judgement
+    of mode=plan (the active account, then judge()), for the other skills of this plugin:
+    `(state, why)`. Writes nothing and waits for nothing; `shared` and `instance` are the
+    caller's, already checked.
+
+    `state` is the outputs' `state` of mode=plan: READY, NOT_READ, MISSING, INCOMPLETE,
+    ATTENTION, or None when a read failed (mode=plan ends `failed`). Only READY lets a
+    caller write with SQL. `why` is None for READY, else a short text of this tooling's
+    own words (never Google's): for NOT_READ, sql_answer's word, or `instance <state>`
+    when the instance is not running; for MISSING and INCOMPLETE, `missing: <pieces>`;
+    for ATTENTION, `needs attention: <causes>`; for None, `not read`."""
+    member = read_member(ctx)
+    if member is None:
+        return None, "not read"
+    j = judge(ctx, shared, instance, member)
+    return j["state"], _why(j)
+
+
+def _why(j):
+    state = j["state"]
+    if j["failed"] or state is None:
+        return "not read"
+    if state == READY:
+        return None
+    if state == NOT_READ:
+        return j["why"] or "instance %s" % j["instanceState"]
+    if state == ATTENTION:
+        return "needs attention: %s" % ", ".join(j["attention"])
+    return "missing: %s" % ", ".join(j["missing"])
+
+
+def not_ready_for_user(j):
+    """part=user: whether the pieces platform-apply makes are not as they must be (the
+    account absent, its role or impersonation missing, or anything needing attention)."""
+    return (j["state"] in (MISSING, ATTENTION)
+            or (j["state"] == INCOMPLETE
+                and any(p in j["missing"] for p in (ACCOUNT, ROLE, IMPERSONATION))))
+
+
 def _say_user(j, verdict, why):
     """Put the SQL read's verdict in a judgement whose every piece is there."""
     j["state"], j["why"], j["attention"], j["causes"] = verdict, why, [], []
@@ -607,6 +678,7 @@ def run(args, ctx):
     if problems:
         return ctx.failed(problems, outputs_of(_blank()), cost=dict(COST), mode=shown_mode)
     shared, instance = args["sharedProjectId"], args["instance"]
+    part = args.get("part")
 
     def result(status, j, lines, pending=()):
         return ctx.result(status, outputs_of(j), cost=dict(COST), lines=lines,
@@ -621,23 +693,32 @@ def run(args, ctx):
             {"item": ITEM, "reason": "needs attention", "how": HOW_ATTENTION}])
 
     # Read 1: who runs this, the one member that may act as the administrator.
-    c = ctx.read(active_account_command())
-    account = c.out.strip() if c.ok else ""
-    if not account:
+    member = read_member(ctx)
+    if member is None:
         return failed(_blank(), [NO_ACCOUNT])
-    member = member_of(account)
 
-    # Every write this skill can make, checked against the allowlist in both modes.
-    writes = writes_of(shared, instance, member)
-    if any(common.write_refusal(SKILL, writes[p], root=ctx.root) for p in PIECES):
+    # Every write this run can make, checked against the allowlist in both modes.
+    pieces = (DATA_API, USER) if part == PART_USER else PIECES
+    writes = writes_of(shared, instance, member, pieces)
+    if any(common.write_refusal(SKILL, writes[p], root=ctx.root) for p in pieces):
         return failed(_blank(), [UNUSABLE])
 
     j = judge(ctx, shared, instance, member)
     if j["failed"]:
         return failed(j, j["notes"] + [j["failed"]])
+    if part == PART_USER and not_ready_for_user(j):
+        # The account and its bindings are platform-apply's: never made here.
+        attention = j["state"] == ATTENTION
+        return result("blocked", j, [NOT_READY] + state_lines(j), [{
+            "item": ITEM, "reason": "needs attention" if attention else "not ready",
+            "how": HOW_ATTENTION if attention else HOW_NOT_READY}])
     if j["state"] == ATTENTION:
         return blocked(j, state_lines(j))
-    todo = [p for p in PIECES if p in j["missing"]]
+    if part == PART_USER and j["instanceState"] != "running":
+        return result("pending", j, state_lines(j) + [UNCHANGED.strip()], [{
+            "item": ITEM, "reason": NOT_RUNNING_REASON % j["instanceState"],
+            "how": HOW_NOT_RUNNING}])
+    todo = [p for p in pieces if p in j["missing"]]
     if not todo:
         return result("unchanged", j, state_lines(j))
     if mode != "apply":

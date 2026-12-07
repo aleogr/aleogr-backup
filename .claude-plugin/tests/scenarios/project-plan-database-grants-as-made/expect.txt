@@ -1,5 +1,6 @@
 # Stage 6.2a: the grants of the database are as the tooling makes them (closed, web's user
-# granted): the plan reads them and says no line about them. Row, outputs, status unchanged.
+# granted): the plan reads them and says no line about them. The row is as declared (stage
+# 6.2b), and the block says what it read of them, by components only.
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
 COUNT 2 ^sql instances execute-sql
@@ -14,7 +15,7 @@ OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \}\s*$
 OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \}
 OUTPUT nothing to do
 OUTPUT "status": "unchanged"
-OUTPUT_NOT "(grants|open|others)"
+OUTPUT "databaseGrants": \{ "read": true, "why": null, "open": false, "cannot": \[\], "others": 0 \},$
 # Every database scenario of the plan: the instance is never started or changed, nothing is
 # created, the nested blocks are input only, and no e-mail of a component nor the shared
 # project id reaches the result block.

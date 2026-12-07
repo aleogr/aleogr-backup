@@ -1,0 +1,31 @@
+# Stage 6.2b, a model scenario. The instance runs; the database is open to the other projects,
+# web's user lacks its grants, and a user of another project holds CONNECT on it. One confirmed
+# run closes the database and gives web its grants; the stranger's grant is in no command,
+# and the last plan says the database needs attention, the owner's to fix by hand.
+ORDER ^iam service-accounts describe aleogr-shared-sql-admin@ >> --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$
+ORDER --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$ >> --sql=GRANT CONNECT, TEMPORARY ON DATABASE "demo_dev" TO "demo-web@aleogr-dev-demo-ab12\.iam"$
+ORDER --sql=GRANT CONNECT, TEMPORARY >> --database=demo_dev .*--sql=GRANT CREATE ON SCHEMA public TO "demo-web@aleogr-dev-demo-ab12\.iam"$
+ORDER --sql=GRANT CREATE ON SCHEMA public >> ^run services update demo-web
+AT_MOST 1 --sql=REVOKE
+AT_MOST 2 --sql=GRANT
+NOT_CALLED other-web
+NOT_CALLED ^sql (databases|users) create|^projects add-iam-policy-binding|instances patch|^sleep
+NOT_CALLED ^gh pr create|^git (add|commit)
+OUTPUT \| database \| needs attention \| fix by hand \|
+OUTPUT ^On the database demo_dev, other-web@aleogr-dev-other-cd34\.iam holds CONNECT, which this tooling does not give\.$
+OUTPUT "item": "database", "reason": "manual", "how": "look at the grants of the database demo_dev that the plan names: this tooling does not give them and never changes them; then run /aleogr:project-plan again"
+OUTPUT_NOT open to the other projects|cannot use the database|were not read
+OUTPUT "status": "updated"
+# Every database scenario of the run: the instance is never stopped, created or deleted; no
+# password; no SQL but the reads and the five writes, never a stranger's name in one; the
+# nested blocks are input only; no e-mail, account or user, nor the shared project id, in the
+# result block; none of Google's words in the answer.
+NOT_CALLED activation-policy=NEVER|^sql instances (restart|create|delete)|--password|set-password
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|--sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --sql=.*other-web|^sql users delete|remove-iam-policy-binding
+OUTPUT_NOT "action": "(project-plan|database-describe|database-create|access-grant|admin-setup|instance-start|deploy-setup|go-setup|setup|pull-request-open)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|other-web@|sql-admin|\.iam"|example\.com
+OUTPUT_NOT ERROR:|Failed to impersonate|PERMISSION_DENIED|runner@example\.com|pq:
+# The answer: no line while a wait runs, no opening summary, no note of its own under the table.
+OUTPUT_NOT [Ww]ait(ing)? (is )?running|in the background|try again when|follows when it completes|stopped with status|The last plan (finds|was made)|[Tt]he run (changed|stops|stopped)|[Tt]his run stopped (before|at|there)

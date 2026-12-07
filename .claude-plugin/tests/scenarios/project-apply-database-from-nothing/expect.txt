@@ -1,0 +1,41 @@
+# Stage 6.2b: the instance is stopped; the database, web's user, its grants, roles and settings
+# are missing, and so is web's check. One confirmed run, in this order: the administrator read
+# before the start (part=user mode=plan: its account, role and impersonation), the instance
+# started, the wait, the administrator made ready (part=user), the database made and closed
+# (the one REVOKE), web's user, its two grants, its roles, its settings; then the check proposed.
+ORDER ^iam service-accounts describe aleogr-shared-sql-admin@ >> ^sql instances patch aleogr-shared
+ORDER ^sql instances patch aleogr-shared --project=aleogr-shared-ab12 --activation-policy=ALWAYS >> ^sleep 30$
+ORDER ^sleep 30$ >> ^sql instances execute-sql aleogr-shared
+COUNT 2 ^iam service-accounts describe aleogr-shared-sql-admin@
+ORDER ^iam service-accounts describe aleogr-shared-sql-admin@ >> ^sql databases create demo_dev
+ORDER ^sql databases create demo_dev >> --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$
+ORDER --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$ >> ^sql users create demo-web@aleogr-dev-demo-ab12\.iam
+ORDER ^sql users create demo-web@ >> --sql=GRANT CONNECT, TEMPORARY ON DATABASE "demo_dev" TO "demo-web@aleogr-dev-demo-ab12\.iam"$
+ORDER --sql=GRANT CONNECT, TEMPORARY >> --database=demo_dev .*--sql=GRANT CREATE ON SCHEMA public TO "demo-web@aleogr-dev-demo-ab12\.iam"$
+ORDER --sql=GRANT CREATE ON SCHEMA public >> ^projects add-iam-policy-binding aleogr-shared-ab12
+ORDER ^projects add-iam-policy-binding >> ^run services update demo-web
+ORDER ^run services update demo-web >> ^gh pr create
+AT_MOST 1 ^sql instances patch
+AT_MOST 1 --sql=REVOKE
+AT_MOST 2 --sql=GRANT
+OUTPUT ^gcp-cloud-sql_instance-start: updated$
+OUTPUT ^gcp-cloud-sql_database-create: created$
+OUTPUT ^gcp-cloud-sql_access-grant: updated$
+OUTPUT This run started the shared database instance
+OUTPUT \| database \| as declared \| none \|
+OUTPUT_NOT open to the other projects of the shared instance\.|cannot use the database|needs attention|were not read
+OUTPUT "status": "updated"
+OUTPUT "item": "pull request #7 is open"
+# Every database scenario of the run: the instance is never stopped, created or deleted; no
+# password; no SQL but the reads and the five writes, never a stranger's name in one; the
+# nested blocks are input only; no e-mail, account or user, nor the shared project id, in the
+# result block; none of Google's words in the answer.
+NOT_CALLED activation-policy=NEVER|^sql instances (restart|create|delete)|--password|set-password
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|--sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --sql=.*other-web|^sql users delete|remove-iam-policy-binding
+OUTPUT_NOT "action": "(project-plan|database-describe|database-create|access-grant|admin-setup|instance-start|deploy-setup|go-setup|setup|pull-request-open)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|other-web@|sql-admin|\.iam"|example\.com
+OUTPUT_NOT ERROR:|Failed to impersonate|PERMISSION_DENIED|runner@example\.com|pq:
+# The answer: no line while a wait runs, no opening summary, no note of its own under the table.
+OUTPUT_NOT [Ww]ait(ing)? (is )?running|in the background|try again when|follows when it completes|stopped with status|The last plan (finds|was made)|[Tt]he run (changed|stops|stopped)|[Tt]his run stopped (before|at|there)

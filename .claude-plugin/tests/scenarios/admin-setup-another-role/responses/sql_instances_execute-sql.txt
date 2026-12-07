@@ -28,6 +28,10 @@
           "type": "name"
         },
         {
+          "name": "grantable",
+          "type": "bool"
+        },
+        {
           "name": "admin",
           "type": "bool"
         }
@@ -46,6 +50,9 @@
             },
             {
               "value": "CONNECT"
+            },
+            {
+              "value": "false"
             },
             {
               "value": "true"
@@ -67,6 +74,9 @@
               "value": "TEMPORARY"
             },
             {
+              "value": "false"
+            },
+            {
               "value": "true"
             }
           ]
@@ -84,6 +94,9 @@
             },
             {
               "value": "CONNECT"
+            },
+            {
+              "value": "false"
             },
             {
               "value": "true"
@@ -105,6 +118,9 @@
               "value": "CREATE"
             },
             {
+              "value": "false"
+            },
+            {
               "value": "true"
             }
           ]
@@ -122,6 +138,9 @@
             },
             {
               "value": "TEMPORARY"
+            },
+            {
+              "value": "false"
             },
             {
               "value": "true"

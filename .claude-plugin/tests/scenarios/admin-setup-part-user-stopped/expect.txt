@@ -1,0 +1,28 @@
+# part=user, the instance stopped: nothing is made and nothing starts it; pending.
+NOT_CALLED ^sleep
+OUTPUT "status": "pending"
+OUTPUT "state": "ready, its database user not read",$
+OUTPUT "missing": \[\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "stopped",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^The administrator's database user was not read: the shared instance is stopped\.$
+OUTPUT ^Nothing was changed\.$
+OUTPUT "reason": "The shared instance is stopped: the Data API and the administrator's database user are made only while it runs\."
+# part=user never makes the account nor a binding: they are platform-apply's.
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+NOT_CALLED ^sql users create
+NOT_CALLED ^sql users list
+NOT_CALLED execute-sql|--sql|--impersonate-service-account
+NOT_CALLED ^sql instances (start|restart)|activation-policy
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

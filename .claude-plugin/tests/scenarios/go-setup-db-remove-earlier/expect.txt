@@ -1,0 +1,18 @@
+# As go-setup-remove-database, but db.go and db_test.go are the check of before stage
+# 6.2b: still nobody's change, so they are removed with the others; go.mod (changed) and
+# go.sum stay, and so does the folder.
+NO_FILE web/main.go
+NO_FILE web/db.go
+NO_FILE web/db_test.go
+NO_FILE web/main_test.go
+NO_FILE web/Dockerfile
+FILE web/go.mod ^require
+FILE web/go.sum ^github\.com/jackc/pgx
+OUTPUT "status": "removed"
+OUTPUT \{ "path": "web/db\.go", "state": "same" \}
+OUTPUT \{ "path": "web/db_test\.go", "state": "same" \}
+OUTPUT \{ "path": "web/go\.mod", "state": "changed" \}
+OUTPUT "removed": \["web/main\.go", "web/main_test\.go", "web/Dockerfile", "web/db\.go", "web/db_test\.go"\]
+OUTPUT ^web/go\.mod was changed since go_setup wrote it, and stays\.$
+NOT_CALLED ^go
+NOT_CALLED ^(git|gh)

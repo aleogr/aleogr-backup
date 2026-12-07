@@ -4,6 +4,7 @@ cover the rest, in the direct mode."""
 
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -547,6 +548,180 @@ class TestApplyExisting(ApplyFolder):
                          ("created", "present", "manual", "added"))
         self.assertEqual(ctx.files, [])
         self.assertEqual(r.block["pending"][0]["item"], "route")
+
+
+def earlier(name):
+    """The bytes of the check's template of before stage 6.2b (files/earlier/)."""
+    return read(os.path.join(ROOT, "files", "earlier", name))
+
+
+class TestCheckStates(ApplyFolder):
+    """Stage 6.2b: db.go and db_test.go read as missing, current, earlier or changed; an
+    earlier one is written again with a missing one, a changed one is left, with its
+    line."""
+
+    EARLIER = ("The check of web/db.go is the one of an earlier version: it would be "
+               "replaced.")
+    CHANGED = ("web/db.go was changed by hand and is left as it is: its check may not say "
+               "whether tables can be created.")
+
+    def module(self, db_go, db_test_go):
+        """A module with the modules required and the route: only the check's files can
+        be left to write."""
+        self.write("web/go.mod", GO_MOD_WITH)
+        self.write("web/main.go", template("main-database.go.tmpl"))
+        self.write("web/main_test.go", template("main_test.go.tmpl"))
+        for name, data in (("web/db.go", db_go), ("web/db_test.go", db_test_go)):
+            if data is not None:
+                self.write(name, data)
+
+    def test_the_four_states(self):
+        files = os.path.join(ROOT, "files")
+        for data, want in ((None, "missing"), (template("db.go.tmpl"), "current"),
+                           (earlier("db.go.tmpl"), "earlier"),
+                           (earlier("db.go.tmpl") + b"\n", "changed"), (b"", "changed")):
+            with self.subTest(want=want):
+                if os.path.exists("web/db.go"):
+                    os.remove("web/db.go")
+                if data is not None:
+                    self.write("web/db.go", data)
+                self.assertEqual(skill.check_state("web/db.go", "db.go", "web", files), want)
+        self.write("web/db_test.go", earlier("db_test.go.tmpl"))
+        self.assertEqual(skill.check_state("web/db_test.go", "db_test.go", "web", files),
+                         "earlier")
+        self.assertEqual(skill.CHECK_STATES, ("missing", "current", "earlier", "changed"))
+
+    def test_the_earlier_templates_are_the_check_of_before(self):
+        for name in ("db.go.tmpl", "db_test.go.tmpl"):
+            self.assertNotEqual(earlier(name), template(name))
+        self.assertIn(b'"database: ok\\n"', earlier("db.go.tmpl"))
+        self.assertNotIn(b"tables can be created", earlier("db.go.tmpl"))
+        self.assertEqual(sorted(os.listdir(os.path.join(ROOT, "files", "earlier"))),
+                         ["db.go.tmpl", "db_test.go.tmpl"])
+
+    def test_the_check_answers_200_only_when_tables_can_be_created(self):
+        db = template("db.go.tmpl").decode()
+        for answer in ("database: ok, tables can be created\\n",
+                       "database: ok, tables cannot be created\\n",
+                       "database: refused (this component has no access to this database)\\n",
+                       "database: not reachable (the shared instance may be stopped)\\n",
+                       "database: not configured\\n"):
+            self.assertEqual(db.count('"%s"' % answer), 1, answer)
+        self.assertEqual(db.count("http.StatusOK"), 1)
+        self.assertIn('return http.StatusOK, "database: ok, tables can be created\\n"', db)
+        self.assertNotIn('"database: ok\\n"', db)
+        # A transaction rolled back, never committed; the error's type from pgx itself.
+        self.assertIn("tx.Rollback(ctx)", db)
+        self.assertNotIn("Commit", db)
+        self.assertIn('"42501"', db)
+        imports = re.findall(r'^\t"([^"]+)"$', db, re.MULTILINE)
+        for path in imports:
+            if "." in path.split("/")[0]:
+                self.assertTrue(any(path == m or path.startswith(m + "/")
+                                    for m in skill.DB_MODULES), path)
+        self.assertIn("github.com/jackc/pgx/v5/pgconn", imports)
+        self.assertIn("func TestDBAnswer(", template("db_test.go.tmpl").decode())
+
+    def test_plan_earlier_would_write_both_with_the_line(self):
+        self.module(earlier("db.go.tmpl"), earlier("db_test.go.tmpl"))
+        r = self.plan(DB)
+        o = r.block["outputs"]
+        self.assertEqual((r.status, o["database"], o["route"], o["modules"]),
+                         ("would-create", "would-write", "present", "present"))
+        self.assertEqual(r.lines[1:], [
+            "The database check: web/db.go and web/db_test.go would be written; web/main.go "
+            "already has the route GET /db; the modules are already required.", self.EARLIER])
+
+    def test_apply_earlier_writes_both_again_and_runs_no_go(self):
+        self.module(earlier("db.go.tmpl"), earlier("db_test.go.tmpl"))
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("created", "written"))
+        self.assertEqual(ctx.files, ["web/db_test.go", "web/db.go"])
+        self.assertEqual((ctx.reads, ctx.writes), ([], []))
+        self.assertEqual(read("web/db.go"), template("db.go.tmpl"))
+        self.assertEqual(read("web/db_test.go"), template("db_test.go.tmpl"))
+        self.assertEqual(r.lines[1], "The database check: web/db_test.go and web/db.go were "
+                                     "written; web/main.go already has the route GET /db; the "
+                                     "modules are already required.")
+        # Run again: everything is current.
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, ctx.files), ("unchanged", []))
+
+    def test_current_is_nothing(self):
+        self.module(template("db.go.tmpl"), template("db_test.go.tmpl"))
+        r = self.plan(DB)
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("unchanged", "present"))
+        self.assertEqual(len(r.lines), 2, r.lines)
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, ctx.files, ctx.reads, ctx.writes),
+                         ("unchanged", [], [], []))
+
+    def test_changed_is_left_with_the_line(self):
+        mine = earlier("db.go.tmpl").replace(b"database: ok", b"database: fine")
+        self.module(mine, template("db_test.go.tmpl"))
+        r = self.plan(DB)
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("unchanged", "present"))
+        self.assertEqual(r.lines[-1], self.CHANGED)
+        self.assertNotIn(self.EARLIER, r.lines)
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, ctx.files), ("unchanged", []))
+        self.assertEqual(read("web/db.go"), mine)
+
+    def test_changed_db_go_and_earlier_db_test_go(self):
+        """The db_test.go of today calls dbAnswer and createError, which only the db.go of
+        today has: next to a db.go changed by hand it is never written, and both files
+        are left as they are, with the line of the changed db.go."""
+        mine = b"package main\n"
+        self.module(mine, earlier("db_test.go.tmpl"))
+        r = self.plan(DB)
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("unchanged", "present"))
+        self.assertEqual(r.lines[1:], [
+            "The database check: web/db.go and web/db_test.go are already there; web/main.go "
+            "already has the route GET /db; the modules are already required.", self.CHANGED])
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, ctx.files, ctx.reads, ctx.writes),
+                         ("unchanged", [], [], []))
+        self.assertEqual(r.lines[-1], self.CHANGED)
+        self.assertEqual(read("web/db.go"), mine)
+        self.assertEqual(read("web/db_test.go"), earlier("db_test.go.tmpl"))
+
+    def test_changed_db_go_and_missing_db_test_go(self):
+        mine = b"package main\n"
+        self.module(mine, None)
+        r = self.plan(DB)
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("unchanged", "present"))
+        self.assertEqual(r.lines[1:], [
+            "The database check: web/db.go is already there, and web/db_test.go is not "
+            "written; web/main.go already has the route GET /db; the modules are already "
+            "required.", self.CHANGED])
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, ctx.files), ("unchanged", []))
+        self.assertFalse(os.path.exists("web/db_test.go"))
+        self.assertEqual(r.lines[-1], self.CHANGED)
+
+    def test_what_the_proposal_writes_of_the_check(self):
+        s = skill.Survey()
+        for db_go, db_test_go, want in (
+                ("missing", "missing", ["db.go", "db_test.go"]),
+                ("earlier", "missing", ["db.go", "db_test.go"]),
+                ("current", "earlier", ["db_test.go"]),
+                ("current", "changed", []),
+                ("missing", "changed", ["db.go"]),
+                ("changed", "missing", []),
+                ("changed", "earlier", []),
+                ("changed", "current", [])):
+            s.db_go, s.db_test_go = db_go, db_test_go
+            with self.subTest(db_go=db_go, db_test_go=db_test_go):
+                self.assertEqual(skill.check_to_write(s), want)
+
+    def test_earlier_db_go_and_missing_db_test_go(self):
+        self.module(earlier("db.go.tmpl"), None)
+        r = self.plan(DB)
+        self.assertEqual(r.lines[1:], [
+            "The database check: web/db.go and web/db_test.go would be written; web/main.go "
+            "already has the route GET /db; the modules are already required.", self.EARLIER])
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual(ctx.files, ["web/db_test.go", "web/db.go"])
 
 
 class TestApplyNeedsTheMode(ApplyFolder):

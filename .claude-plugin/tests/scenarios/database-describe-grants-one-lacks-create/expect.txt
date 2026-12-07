@@ -2,7 +2,7 @@
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
 COUNT 2 ^sql instances execute-sql
-OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 0 ?\}
+OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 0, "leaving": \[\] ?\}
 OUTPUT Account 2: its user lacks CREATE on the schema public\.
 OUTPUT_NOT Account 1: its user lacks
 OUTPUT "account": 1, .*"grants": \{ ?"connect": true, "temporary": true, "create": true ?\}

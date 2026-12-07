@@ -1,0 +1,27 @@
+# part=user, the administrator without its role to log in: blocked, the role is not
+# given (it is platform-apply's), and no SQL is run as it.
+NOT_CALLED ^sleep
+OUTPUT "status": "blocked"
+OUTPUT "state": "incomplete",$
+OUTPUT "missing": \["role"\],$
+OUTPUT "attention": \[\],$
+OUTPUT "instanceState": "running",$
+OUTPUT "dataApi": "on",$
+OUTPUT "why": null$
+OUTPUT ^The platform's database administrator is not ready: run /aleogr:platform-plan\.$
+OUTPUT ^The platform's database administrator is incomplete: it lacks its role to log in to the shared instance\.$
+OUTPUT "item": "database admin", "reason": "not ready"
+# part=user never makes the account nor a binding: they are platform-apply's.
+NOT_CALLED ^iam service-accounts create
+NOT_CALLED ^projects add-iam-policy-binding
+NOT_CALLED ^iam service-accounts add-iam-policy-binding
+NOT_CALLED ^sql instances patch
+NOT_CALLED ^sql users create
+NOT_CALLED execute-sql|--sql|--impersonate-service-account
+# Never: a removal, a key, the instance's switch, a SQL text that is not the first read.
+NOT_CALLED delete|remove-iam-policy-binding|set-iam-policy|keys create|activation-policy|DISALLOW_DATA_API
+NOT_CALLED --sql=.*(;|--sql=|GRANT|REVOKE|ALTER|DROP)|--sql=@|--database=([^p]|postgres[^ ])|--user=
+NOT_CALLED ^sql (instances (create|restart|delete)|databases|users (delete|set-password))|^beta|^alpha
+NOT_CALLED --role=roles/(owner|editor|cloudsql\.(admin|client))|--member=(group|domain|allUsers|allAuthenticatedUsers)
+RESULT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin
+OUTPUT_NOT @|aleogr-shared-ab12|gserviceaccount|aleogr-shared-sql-admin|owner|example\.com|ERROR:|NOT_FOUND|PERMISSION_DENIED|impersonate|pq:

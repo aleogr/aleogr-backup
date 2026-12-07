@@ -1,0 +1,23 @@
+# old, a component of demo no longer declared, still holds its grants (`leaving`); a user of
+# the project demo-x, whose name only begins the same, holds CONNECT: an `other`, not leaving.
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, .* a\.is_grantable AS grantable,
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema, .* a\.is_grantable AS grantable
+COUNT 2 ^sql instances execute-sql
+OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 1, "leaving": \["old"\] ?\}
+OUTPUT old is not declared with the database and its user still holds grants on demo_dev: they are taken back when it is removed\.
+OUTPUT On the database demo_dev, demo-x-web@aleogr-dev-demo-x-cd34\.iam holds CONNECT, which this tooling does not give\.
+OUTPUT_NOT x-web is not declared with the database
+OUTPUT_NOT demo-old@aleogr-dev-demo-ab12\.iam holds
+OUTPUT "account": 1, .*"grants": \{ ?"connect": true, "temporary": true, "create": true ?\}
+OUTPUT "account": 2, .*"grants": \{ ?"connect": true, "temporary": true, "create": true ?\}
+OUTPUT_NOT The grants of the database demo_dev are as this tooling makes them\.
+OUTPUT "status": "unchanged"
+OUTPUT_NOT "status": "failed"
+# Every scenario of the database skills: the instance is never started, stopped or changed,
+# and the result block holds no e-mail at all (no account address, no user name).
+# Nothing here writes inside a database either.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --password|set-password|--prompt-for-password
+NOT_CALLED GRANT|REVOKE
+NOT_CALLED create|add-iam-policy-binding|set-iam-policy
+RESULT_NOT @

@@ -42,12 +42,30 @@ The rules are this module's, pinned by its unit tests
    mode=apply), `would-remove` or `unchanged`; apply `failed`, `blocked` (`needs
    attention` or `kept`), `removed` or `unchanged`, in that order of precedence.
 
+5. `part=users`, stage 6.2b: the grants taken back before a user is deleted. Its
+   database is `<project>_<environment>`. After the users' list, when a component is
+   `removable`: the first SQL read; when it has rows of the database, the second
+   (gcp_cloud_sql_database_describe.read_rows, judged there by user_grants: one copy).
+   mode=apply, per removable component whose user holds anything there: the gate
+   (gcp_cloud_sql_admin_setup.admin_state, once a run, right before the first SQL
+   write); `REVOKE ALL ON DATABASE "<db>" FROM "<user>"` (run in `postgres`) when it
+   holds anything on the database, `REVOKE ALL ON SCHEMA public FROM "<user>"` (run in
+   the database) when it holds anything on the schema; the two reads again; the delete
+   only when it holds nothing in either. The database absent: no read of the schema, no
+   `REVOKE`, the delete as before. The grants not read, the gate not ready, or still
+   held after the `REVOKE`: the user is not deleted, its state is `kept` (status
+   `blocked`). A user holding nothing is deleted with no gate. Each write's answer is
+   read by common.sql_done alone; the reads after them decide.
+
 Nothing waits. The answer and the block hold the components and nothing else of what
 Google answers but the first line of a refused delete: never an account, a member, a
 user's name or the shared project's id."""
 
+import importlib.util
 import json
+import os
 import re
+import sys
 
 import aleogr_common as common
 
@@ -126,6 +144,14 @@ USER_GONE = ("The database user of %s is gone, though the delete of this run did
 USER_STILL = "The delete of the database user of %s ended well, but the user is still read."
 USER_NOT_CONFIRMED = ("The delete of the database user of %s ran, but the users could not be "
                       "read again.")
+GRANTS_WOULD = ("A run with mode=apply would take back the grants of %s on the database %s, "
+                "then remove its database user.")
+GRANTS_TAKEN = "Took back the grants of %s on the database %s."
+GRANTS_KEPT = ("The grants of %s on the database %s could not be taken back: its user was not "
+               "removed.")
+GATE_LINE = ("The platform's database administrator is not ready: nothing was changed in the "
+             "database %s. Run /aleogr:platform-plan.")
+GATE_HOW = "/aleogr:platform-plan"
 NOTHING = "A run with mode=apply would change nothing."
 CHANGED_NOTHING = "This run changed nothing."
 
@@ -240,6 +266,59 @@ def user_delete_command(shared, instance, user):
     """The second write."""
     return ["gcloud", "sql", "users", "delete", user, "--instance=%s" % instance,
             "--project=%s" % shared, "--quiet"]
+
+
+def database_of(project, environment):
+    return "%s_%s" % (project.replace("-", "_"), environment)
+
+
+def revoke_database_command(shared, instance, database, user):
+    """The first SQL write (stage 6.2b), run in the database `postgres`."""
+    return common.sql_write_command(shared, instance, common.SQL_SYSTEM_DATABASE,
+                                    common.sql_revoke_database_text(database, user))
+
+
+def revoke_schema_command(shared, instance, database, user):
+    """The second SQL write, run in the project's database itself."""
+    return common.sql_write_command(shared, instance, database,
+                                    common.sql_revoke_schema_text(user))
+
+
+def _sibling(name):
+    """The module `name` of this plugin, loaded from its file under a name of its own
+    (it works under the plugin's command and under the unit tests alike)."""
+    key = "aleogr_db_%s" % name
+    if key not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+        spec = importlib.util.spec_from_file_location(key, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
+
+
+def read_grants(ctx, shared, instance, database, users):
+    """The two SQL reads and what they say of each user of `users`: ({user: held}, why),
+    `held` gcp_cloud_sql_database_describe.user_grants's dict, or (None, why) with
+    sql_answer's word. The database absent (no row of it): no read of the schema, and
+    every user holds nothing."""
+    D = _sibling("gcp_cloud_sql_database_describe")
+    rows, schema_rows, why = D.read_rows(ctx, shared, instance, database)
+    if why is not None:
+        return None, why
+    return {u: D.user_grants(database, u, rows, schema_rows) for u in users}, None
+
+
+def gate(ctx, shared, instance):
+    """Whether the platform's database administrator is ready, judged by this run
+    (gcp_cloud_sql_admin_setup.admin_state): only then is a SQL write made."""
+    A = _sibling("gcp_cloud_sql_admin_setup")
+    state, _ = A.admin_state(ctx, shared, instance)
+    return state == A.READY
+
+
+def _holds(held):
+    return held["database"] or held["schema"]
 
 
 # ---------------------------------------------------------------------------
@@ -372,8 +451,13 @@ def run(args, ctx):
     # Every write of every component, checked against the allowlist in both modes.
     for c in components:
         account = account_of(project, c, project_id)
+        user = user_of(project, c, project_id)
         planned = [role_remove_command(shared, account, r) for r in ROLES] + [
-            user_delete_command(shared, instance, user_of(project, c, project_id))]
+            user_delete_command(shared, instance, user)]
+        if part == "users":
+            database = database_of(project, args["environment"])
+            planned += [revoke_database_command(shared, instance, database, user),
+                        revoke_schema_command(shared, instance, database, user)]
         if any(common.write_refusal(SKILL, argv, root=ctx.root) for argv in planned):
             return ctx.result("failed", outputs(part, []), cost=dict(COST),
                               lines=[UNUSABLE % c], mode=shown_mode)
@@ -482,13 +566,66 @@ def run_users(args, ctx, components, mode, shown_mode):
                             "how": HOW_ATTENTION % ("database user", c)})
         else:
             item["state"] = REMOVABLE
-            if mode != "apply":
-                lines.append(USER_WOULD % c)
+
+    # Stage 6.2b: what the users on their way out hold in the database.
+    database = database_of(project, args["environment"])
+    removing = [i for i in items if i["state"] == REMOVABLE]
+    names = dict((i["component"], user_of(project, i["component"], project_id))
+                 for i in removing)
+    held, why = (read_grants(ctx, shared, instance, database, list(names.values()))
+                 if removing else ({}, None))
+    if why is not None:
+        lines.append(_sibling("gcp_cloud_sql_database_describe").not_read_line(database, why))
     if mode != "apply":
+        for i in removing:
+            c = i["component"]
+            if held is not None and _holds(held[names[c]]):
+                lines.append(GRANTS_WOULD % (c, database))
+            else:
+                lines.append(USER_WOULD % c)
         return _finish(ctx, "users", items, lines, pending, mode, shown_mode, state=state,
                        read=True)
 
-    removing = [i for i in items if i["state"] == REMOVABLE]
+    def keep(i, how):
+        i["state"] = KEPT
+        lines.append(GRANTS_KEPT % (i["component"], database))
+        pending.append({"item": i["component"], "reason": KEPT, "how": how})
+
+    if held is None:
+        for i in removing:
+            keep(i, HOW_FAILED)
+        removing = []
+    holders = [i for i in removing if _holds(held[names[i["component"]]])]
+    if holders:
+        # The gate, once a run, right before the first SQL write.
+        if not gate(ctx, shared, instance):
+            lines.append(GATE_LINE % database)
+            pending.append({"item": "grants", "reason": "The platform's database "
+                            "administrator is not ready, so no grant was taken back.",
+                            "how": GATE_HOW})
+            for i in holders:
+                keep(i, GATE_HOW)
+        else:
+            for i in holders:
+                user = names[i["component"]]
+                if held[user]["database"]:
+                    common.sql_done(ctx.write(revoke_database_command(shared, instance,
+                                                                      database, user)))
+                if held[user]["schema"]:
+                    common.sql_done(ctx.write(revoke_schema_command(shared, instance,
+                                                                    database, user)))
+            after, why = read_grants(ctx, shared, instance, database,
+                                     [names[i["component"]] for i in holders])
+            if why is not None:
+                lines.append(_sibling("gcp_cloud_sql_database_describe").not_read_line(
+                    database, why))
+            for i in holders:
+                if after is None or _holds(after[names[i["component"]]]):
+                    keep(i, HOW_FAILED)
+                else:
+                    lines.append(GRANTS_TAKEN % (i["component"], database))
+    removing = [i for i in removing if i["state"] == REMOVABLE]
+
     done = {}
     for i in removing:
         user = user_of(project, i["component"], project_id)

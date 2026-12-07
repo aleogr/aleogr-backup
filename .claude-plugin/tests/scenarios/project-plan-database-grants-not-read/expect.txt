@@ -1,6 +1,7 @@
 # Stage 6.2a: the impersonation of the platform's database administrator is refused: the
 # grants are not read, the plan says so and names /aleogr:platform-plan, and it does not
-# fail. None of gcloud's words, and no address, reaches the answer.
+# fail. None of gcloud's words, and no address, reaches the answer. Stage 6.2b: the row is
+# grants not read, with no action, and the plan is pending with the item database.
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres
 COUNT 1 ^sql instances execute-sql
 OUTPUT ^The grants of the database demo_dev were not read\.\s*$
@@ -13,12 +14,14 @@ OUTPUT_NOT cannot use the database demo_dev\.
 OUTPUT_NOT The database demo_dev needs attention:
 OUTPUT_NOT which this tooling does not give|not by cloudsqlsuperuser|not by pg_database_owner|not even its owner
 OUTPUT "item": "services", "state": "as declared", "action": "none" \},\s*$
-OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "database", "state": "grants not read", "action": "none" \},\s*$
 OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \}\s*$
 OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \}
-OUTPUT nothing to do
-OUTPUT "status": "unchanged"
-OUTPUT_NOT "(grants|open|others)"
+OUTPUT ^Nothing else is to be made: the grants of the database are judged once they are read\.$
+OUTPUT_NOT ^nothing to do$
+OUTPUT "status": "pending"
+OUTPUT "item": "database", "reason": "manual", "how": "the grants of the database demo_dev were not read: run /aleogr:platform-plan, which shows what the platform's database administrator lacks, then /aleogr:project-plan once it is ready"
+OUTPUT "databaseGrants": \{ "read": false, "why": "administrator", "open": null, "cannot": null, "others": null \},$
 # Every database scenario of the plan: the instance is never started or changed, nothing is
 # created, the nested blocks are input only, and no e-mail of a component nor the shared
 # project id reaches the result block.

@@ -1,1 +1,1 @@
-/aleogr-db-gcp-cloud-sql:gcp-cloud-sql_access-grant sharedProjectId=aleogr-shared-ab12 instance=aleogr-shared account=serviceAccount:demo-web@aleogr-dev-demo-ab12.iam.gserviceaccount.com mode=apply
+/aleogr-db-gcp-cloud-sql:gcp-cloud-sql_access-grant sharedProjectId=aleogr-shared-ab12 instance=aleogr-shared account=serviceAccount:demo-web@aleogr-dev-demo-ab12.iam.gserviceaccount.com project=demo environment=dev mode=apply

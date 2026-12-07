@@ -29,7 +29,7 @@ ORDER ^iam service-accounts create >> ^projects add-iam-policy-binding
 ORDER ^projects add-iam-policy-binding >> ^iam service-accounts add-iam-policy-binding
 ORDER ^iam service-accounts add-iam-policy-binding >> ^sql users create
 # Every SQL call is the first read, whole: as many exact calls as calls in all.
-COUNT 3 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, CASE WHEN a\.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid\(a\.grantee\) END AS grantee, a\.privilege_type AS privilege, pg_has_role\(current_user, 'cloudsqlsuperuser', 'member'\) AS admin FROM pg_database d CROSS JOIN LATERAL aclexplode\(COALESCE\(d\.datacl, acldefault\('d', d\.datdba\)\)\) a ORDER BY 1, 3, 4$
+COUNT 3 ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database, pg_get_userbyid\(d\.datdba\) AS owner, CASE WHEN a\.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid\(a\.grantee\) END AS grantee, a\.privilege_type AS privilege, a\.is_grantable AS grantable, pg_has_role\(current_user, 'cloudsqlsuperuser', 'member'\) AS admin FROM pg_database d CROSS JOIN LATERAL aclexplode\(COALESCE\(d\.datacl, acldefault\('d', d\.datdba\)\)\) a ORDER BY 1, 3, 4$
 AT_MOST 3 execute-sql
 ORDER ^sql users create >> execute-sql
 # Never: a removal, a key, the instance's switch, a SQL text that is not the first read.

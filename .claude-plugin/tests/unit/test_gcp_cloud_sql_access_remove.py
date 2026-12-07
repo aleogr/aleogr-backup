@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from helpers import aleogr_common as common, load_skill, plugin_root  # noqa: E402
+import sql_fixtures as F  # noqa: E402
 
 PLUGIN = "aleogr-db-gcp-cloud-sql"
 SKILL = "gcp-cloud-sql_access-remove"
@@ -37,6 +38,10 @@ INSTANCE = "gcloud sql instances describe aleogr-shared --project=%s --format=js
 OPS = ("gcloud sql operations list --instance=aleogr-shared --project=%s "
        "--filter=status!=DONE --limit=10 --format=value(operationType,status)" % S)
 USERS = "gcloud sql users list --instance=aleogr-shared --project=%s --format=json" % S
+# Stage 6.2b: the two SQL reads, the user on its way out holding nothing in the database:
+# no gate and no SQL write (test_gcp_cloud_sql_grants holds the grants taken back).
+FIRST = F.FIRST
+SECOND = F.second_line("demo_dev")
 
 
 def account(c="old"):
@@ -102,7 +107,7 @@ class FakeContext(common.Context):
     def execute(self, argv, timeout=None, bearer=None):
         line = " ".join(argv)
         self.ran.append(line)
-        if common.read_refusal(argv) is not None:
+        if common.read_refusal(argv, PLUGIN) is not None:
             self.writes.append(line)
         answers = self.answers.get(line)
         if not answers:
@@ -139,7 +144,8 @@ def running_users(*entries_before, **kw):
     after = kw.get("after", [])
     return {INSTANCE: [ok(RUNNING)], OPS: [ok("")],
             USERS: [ok(users(*entries_before)), ok(users(*after))],
-            delete_user(): [kw.get("delete", ok("Deleting Cloud SQL user...done."))]}
+            delete_user(): [kw.get("delete", ok("Deleting Cloud SQL user...done."))],
+            FIRST: [F.first("demo_dev", [(F.SU, F.ALL)])], SECOND: [F.second(F.SCHEMA_MADE)]}
 
 
 class TestTheRoles(unittest.TestCase):
@@ -229,7 +235,7 @@ class TestTheUsers(unittest.TestCase):
     def test_removed_argument_for_argument_and_listed_again(self):
         r, ctx = run(running_users((user(), "CLOUD_IAM_SERVICE_ACCOUNT")), part="users")
         self.assertEqual(ctx.writes, [delete_user()])
-        self.assertEqual(ctx.ran, [INSTANCE, OPS, USERS, delete_user(), USERS])
+        self.assertEqual(ctx.ran, [INSTANCE, OPS, USERS, FIRST, SECOND, delete_user(), USERS])
         self.assertEqual(skill.user_delete_command(S, "aleogr-shared", user()),
                          delete_user().split(" "))
         self.assertEqual((r.status, entry(r)), ("removed", {"component": "old",
@@ -343,7 +349,7 @@ class TestTheWrites(unittest.TestCase):
                 self.assertIsNotNone(common.write_refusal(other, argv, root=ROOT))
         with open(skill.__file__, encoding="utf-8") as f:
             code = f.read().split('"""', 2)[2]
-        self.assertEqual(code.count("ctx.write("), 2)
+        self.assertEqual(code.count("ctx.write("), 4)  # a role, a user, the two REVOKE
         for word in ("ctx.run(", "subprocess", "os.environ", "print("):
             self.assertNotIn(word, code, word)
 

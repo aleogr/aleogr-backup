@@ -14,10 +14,28 @@ account is not visible yet (at most 10 tries and 9 waits per role, through ctx.w
 only), the prescribed sentences word for word and the same result block. Writes run
 through ctx.write only. No password is ever set, read or printed: the user's type is
 always cloud_iam_service_account. The result block never holds the account, the user or
-the member."""
+the member.
 
+Stage 6.2b added the two grants inside the database `<project>_<environment>`: the
+arguments `project` and `environment`, and `account` must be the account of a component
+of that project in that environment (`<project>-<component>@aleogr-<environment>-
+<project>-<random>.iam.gserviceaccount.com`), else nothing runs. The order: the user (as
+before); the two SQL reads (gcp_cloud_sql_database_describe.read_rows, judged there by
+user_grants: one copy); the gate (gcp_cloud_sql_admin_setup.admin_state, right before
+the first SQL write, once, never when nothing is missing); `GRANT CONNECT, TEMPORARY ON
+DATABASE` when CONNECT or TEMPORARY is missing, `GRANT CREATE ON SCHEMA public` (run in
+the database) when CREATE is; the two reads again, which decide; then the roles, as
+before. Grants not made (the gate, a refusal, the database absent, the reads refused):
+the roles are not given and the run ends `pending`, so that roles that are right keep
+meaning that the grants are. A user that holds what this tooling does not give, or may
+pass a privilege on, is `blocked`: nothing granted, the roles not given. A write's
+answer is read by common.sql_done alone, and the reads after it decide."""
+
+import importlib.util
 import json
+import os
 import re
+import sys
 
 import aleogr_common as common
 
@@ -40,6 +58,8 @@ _PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _INSTANCE = re.compile(r"^[a-z][a-z0-9-]{0,59}$")
 _ACCOUNT = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]"
                       r"\.iam\.gserviceaccount\.com$")
+_PROJECT = re.compile(r"^[a-z]([a-z0-9-]{0,12}[a-z0-9])?$")
+_ENVIRONMENTS = ("dev", "hom", "prd")
 
 # The sentences the SKILL.md writes in backquotes, word for word.
 INSTANCE_FAILED = ("The instance %s of the shared project could not be read; nothing was "
@@ -63,6 +83,32 @@ PLATFORM_ACCOUNT = ("account is an account of the platform itself, which this sk
 NOT_RUNNABLE = ("The account's user or roles cannot be passed to the commands of this skill, so "
                 "nothing was changed.")
 
+NOT_COMPONENT = ("account must be the account of a component of the project %s in its "
+                 "environment %s (%s-<component>@aleogr-%s-%s-<random>.iam.gserviceaccount.com).")
+
+# Stage 6.2b: the two grants.
+GATE_LINE = ("The platform's database administrator is not ready: nothing was changed in the "
+             "database %s. Run /aleogr:platform-plan.")
+GATE_HOW = "/aleogr:platform-plan"
+AGAIN_HOW = "run this same skill again with mode=apply"
+DB_HOLDS = "Its database user holds CONNECT and TEMPORARY on the database %s."
+DB_WOULD = "Its database user would be granted CONNECT and TEMPORARY on the database %s."
+DB_GRANTED = "This run granted CONNECT and TEMPORARY on the database %s to its database user."
+SCHEMA_HOLDS = "Its database user holds CREATE on the schema public of %s."
+SCHEMA_WOULD = "Its database user would be granted CREATE on the schema public of %s."
+SCHEMA_GRANTED = "This run granted CREATE on the schema public of %s to its database user."
+GRANTS_OTHER = ("The database user of the account holds on the database %s a privilege this "
+                "tooling does not give, or may pass one on: nothing is granted to it, and it "
+                "needs attention.")
+DATABASE_ABSENT = ("The database %s does not exist: the grants of the account, then its roles, "
+                   "are given once it is made.")
+NOT_GIVEN = ("The grants of the account on the database %s could not be given by this run: "
+             "its roles were not given.")
+ROLES_HELD = ("Its roles on the shared project were not given: they are given once its grants "
+              "are.")
+HOW_OTHER = ("look at what the database user of the account holds on the database %s: this "
+             "tooling never takes back what it did not give")
+
 NOT_RUNNING = {
     "stopped": ("/aleogr:project-apply confirm=yes",
                 "The shared instance is stopped: the database user and its roles are made only "
@@ -82,6 +128,69 @@ NOT_RUNNING = {
 def user_name(account):
     """`<id>@<project id>.iam`: the account without `.gserviceaccount.com`."""
     return account[:-len(".gserviceaccount.com")]
+
+
+def database_name(project, environment):
+    return "%s_%s" % (project.replace("-", "_"), environment)
+
+
+def component_account(account, project, environment):
+    """Whether `account` is the account of a component of `project` in `environment`:
+    `<project>-<component>@aleogr-<environment>-<project>-<random>.iam.gserviceaccount.com`,
+    the component a name by the rule of component names."""
+    local, _, domain = account.partition("@")
+    project_id = domain[:-len(".iam.gserviceaccount.com")]
+    return (domain.endswith(".iam.gserviceaccount.com") and local.startswith(project + "-")
+            and common.component_name_ok(local[len(project) + 1:])
+            and common.environment_of(project_id, project) == environment)
+
+
+def _sibling(name):
+    """The module `name` of this plugin, loaded from its file under a name of its own
+    (it works under the plugin's command and under the unit tests alike)."""
+    key = "aleogr_db_%s" % name
+    if key not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+        spec = importlib.util.spec_from_file_location(key, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
+
+
+def grant_database_command(shared, instance, database, account):
+    """The first SQL write, run in the database `postgres`."""
+    return common.sql_write_command(shared, instance, common.SQL_SYSTEM_DATABASE,
+                                    common.sql_grant_database_text(database,
+                                                                   user_name(account)))
+
+
+def grant_schema_command(shared, instance, database, account):
+    """The second SQL write, run in the project's database itself."""
+    return common.sql_write_command(shared, instance, database,
+                                    common.sql_grant_schema_text(user_name(account)))
+
+
+def read_grants(ctx, shared, instance, database, account):
+    """The two SQL reads and what they say of the account's user: (held, why). `held` is
+    gcp_cloud_sql_database_describe.user_grants's dict, or None with `why`: sql_answer's
+    word, or `database` when the first read has no row of the database (it does not
+    exist: the second read is not made)."""
+    D = _sibling("gcp_cloud_sql_database_describe")
+    rows, schema_rows, why = D.read_rows(ctx, shared, instance, database)
+    if why is not None:
+        return None, why
+    if schema_rows is None:
+        return None, "database"
+    return D.user_grants(database, user_name(account), rows, schema_rows), None
+
+
+def gate(ctx, shared, instance):
+    """Whether the platform's database administrator is ready, judged by this run
+    (gcp_cloud_sql_admin_setup.admin_state): only then is a SQL write made."""
+    A = _sibling("gcp_cloud_sql_admin_setup")
+    state, _ = A.admin_state(ctx, shared, instance)
+    return state == A.READY
 
 
 def _validate(args):
@@ -107,6 +216,20 @@ def _validate(args):
         elif key == "account" and len(user_name(v)) > 63:
             problems.append("The database user of account would have %d characters: PostgreSQL "
                             "allows 63." % len(user_name(v)))
+    project, environment = args.get("project"), args.get("environment")
+    if not project:
+        problems.append("project is missing.")
+    elif not _PROJECT.match(project):
+        problems.append("project must have 1 to 14 lowercase letters, digits and hyphens, "
+                        "starting with a letter and not ending with a hyphen.")
+    if not environment:
+        problems.append("environment is missing.")
+    elif environment not in _ENVIRONMENTS:
+        problems.append("environment must be dev, hom or prd.")
+    account = args.get("account")
+    if (not problems and not component_account(account, project, environment)):
+        problems.append(NOT_COMPONENT % (project, environment, project, environment,
+                                         project))
     if "mode" in args and args["mode"] not in ("plan", "apply"):
         problems.append("mode must be plan or apply.")
     return problems
@@ -193,10 +316,14 @@ def _tries(n):
     return "%d %s" % (n, "try" if n == 1 else "tries")
 
 
+def _no_grants():
+    return {"read": False, "why": None, "connect": False, "temporary": False, "create": False}
+
+
 def run(args, ctx):
     mode = args.get("mode") or DEFAULT_MODE
     empty = {"instanceState": None, "user": None, "client": False, "instanceUser": False,
-             "granted": [], "userCreated": False}
+             "granted": [], "userCreated": False, "grants": _no_grants()}
     problems = _validate(args)
     if problems:
         return ctx.failed(problems, dict(empty), cost=dict(COST),
@@ -204,14 +331,19 @@ def run(args, ctx):
     shared = args["sharedProjectId"]
     instance = args["instance"]
     account = args["account"]
+    database = database_name(args["project"], args["environment"])
     user = user_name(account)
     resources = [{"type": "instance", "id": "%s/%s" % (shared, instance), "name": instance,
                   "labels": {}}]
-    access_how = ("/%s:%s sharedProjectId=%s instance=%s account=<e-mail> mode=apply"
-                  % (PLUGIN, SKILL, shared, instance))
+    access_how = ("/%s:%s sharedProjectId=%s instance=%s account=<e-mail> project=%s "
+                  "environment=%s mode=apply"
+                  % (PLUGIN, SKILL, shared, instance, args["project"], args["environment"]))
 
     def access_item(reason):
         return {"item": "access", "reason": reason, "how": access_how}
+
+    def grants_item(reason, how=AGAIN_HOW):
+        return {"item": "grants", "reason": reason, "how": how}
 
     # Step 1: the instance and its state.
     d = _json(ctx.read(describe_command(shared, instance)))
@@ -229,11 +361,11 @@ def run(args, ctx):
             state = "starting"
     lines.insert(0, "The shared instance %s is %s." % (instance, state))
 
-    o = dict(empty, instanceState=state)
+    o = dict(empty, instanceState=state, grants=_no_grants())
 
     def result(status, pending=(), said=()):
-        return ctx.result(status, dict(o), resources=resources, cost=dict(COST),
-                          pending=list(pending), lines=lines + list(said))
+        return ctx.result(status, dict(o, grants=dict(o["grants"])), resources=resources,
+                          cost=dict(COST), pending=list(pending), lines=lines + list(said))
 
     # Step 2: the shared project's policy, whatever the state.
     policy = _json(ctx.read(policy_command(shared)))
@@ -267,9 +399,26 @@ def run(args, ctx):
 
     # Every write this run could make, checked against the allowlist in both modes.
     planned = ([] if o["user"] else [user_create_command(account, shared, instance)]) + [
-        grant_command(shared, account, r) for r in missing]
+        grant_command(shared, account, r) for r in missing] + [
+        grant_database_command(shared, instance, database, account),
+        grant_schema_command(shared, instance, database, account)]
     if any(common.write_refusal(SKILL, argv, root=ctx.root) for argv in planned):
         return result("failed", said=[NOT_RUNNABLE])
+
+    def read():
+        """The two SQL reads, into the outputs: (held, why)."""
+        held, why = read_grants(ctx, shared, instance, database, account)
+        o["grants"] = _no_grants()
+        o["grants"]["why"] = why
+        if held is not None:
+            o["grants"].update(read=True, connect=held["connect"],
+                               temporary=held["temporary"], create=held["create"])
+        return held, why
+
+    def not_read_line(why):
+        if why == "database":
+            return DATABASE_ABSENT % database
+        return _sibling("gcp_cloud_sql_database_describe").not_read_line(database, why)
 
     # Step 4 (second half): the plan.
     if mode == "plan":
@@ -280,10 +429,27 @@ def run(args, ctx):
         else:
             said.append("The account %s is not a user of the instance: it would be made one, "
                         "of the IAM service-account type." % account)
+        held, why = read()
+        blocked = False
+        lacks = False
+        if held is None:
+            said.append(not_read_line(why))
+            lacks = why == "database"
+        elif held["other"]:
+            blocked = True
+            said.append(GRANTS_OTHER % database)
+        else:
+            db_ok = held["connect"] and held["temporary"]
+            said.append((DB_HOLDS if db_ok else DB_WOULD) % database)
+            said.append((SCHEMA_HOLDS if held["create"] else SCHEMA_WOULD) % database)
+            lacks = not (db_ok and held["create"])
         for r in ROLES:
             said.append("It %s %s." % ("would be granted" if r in missing else "holds", r))
         said.extend([NO_PASSWORD, "This plan changed nothing."])
-        status = "would-update" if missing or not o["user"] else "unchanged"
+        if blocked:
+            return result("blocked", [grants_item("needs attention", HOW_OTHER % database)],
+                          said)
+        status = "would-update" if missing or not o["user"] or lacks else "unchanged"
         return result(status, said=said)
 
     said = []
@@ -320,7 +486,49 @@ def run(args, ctx):
     else:
         said.append("The account %s is a user of the instance." % account)
 
-    # Step 6: the roles, each when missing, in order.
+    # Step 6 (stage 6.2b): the two grants, before the roles.
+    def held_back(status, item, more):
+        """The grants are not as they must be: the roles are not given."""
+        return result(status, [item], said + more + [ROLES_HELD, roles_sentence(),
+                                                     NO_PASSWORD])
+
+    held, why = read()
+    if held is None:
+        return held_back("pending", grants_item(
+            "The database does not exist yet." if why == "database" else
+            "The grants of the database were not read."), [not_read_line(why)])
+    if held["other"]:
+        return held_back("blocked", grants_item("needs attention", HOW_OTHER % database),
+                         [GRANTS_OTHER % database])
+    grant_db = not (held["connect"] and held["temporary"])
+    grant_schema = not held["create"]
+    gave = []
+    if grant_db or grant_schema:
+        # The gate, right before the first SQL write of this run.
+        if not gate(ctx, shared, instance):
+            return held_back("pending", grants_item(
+                "The platform's database administrator is not ready, so nothing was "
+                "granted.", GATE_HOW), [GATE_LINE % database])
+        if grant_db:
+            common.sql_done(ctx.write(grant_database_command(shared, instance, database,
+                                                             account)))
+        if grant_schema:
+            common.sql_done(ctx.write(grant_schema_command(shared, instance, database,
+                                                           account)))
+        held, why = read()
+        if held is None or held["other"] or not (
+                held["connect"] and held["temporary"] and held["create"]):
+            more = [not_read_line(why)] if held is None else []
+            return held_back("pending", grants_item(
+                "The grants of the account on the database could not be given or confirmed."),
+                more + [NOT_GIVEN % database])
+        gave = ([DB_GRANTED % database] if grant_db else []) + (
+            [SCHEMA_GRANTED % database] if grant_schema else [])
+        said.extend(gave)
+    else:
+        said.extend([DB_HOLDS % database, SCHEMA_HOLDS % database])
+
+    # Step 7: the roles, each when missing, in order.
     granted = []
     for role in missing:
         tries = 0
@@ -376,7 +584,7 @@ def run(args, ctx):
                 said.append("The policy read back does not show %s yet." % " and ".join(unseen))
     said.append(roles_sentence())
     said.append(NO_PASSWORD)
-    status = "updated" if (o["userCreated"] or granted) else "unchanged"
+    status = "updated" if (o["userCreated"] or granted or gave) else "unchanged"
     return result(status, items, said)
 
 

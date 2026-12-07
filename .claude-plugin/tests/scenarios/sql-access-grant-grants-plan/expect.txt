@@ -1,0 +1,18 @@
+# The plan reads and says what would be granted; nothing is written or judged.
+NOT_CALLED --sql=[^S]
+NOT_CALLED ^config get-value|^iam service-accounts
+NOT_CALLED add-iam-policy-binding
+OUTPUT "status": "would-update"
+OUTPUT "grants": \{ "read": true, "why": null, "connect": false, "temporary": false, "create": false \}
+OUTPUT ^Its database user would be granted CONNECT and TEMPORARY on the database demo_dev\.$
+OUTPUT ^Its database user would be granted CREATE on the schema public of demo_dev\.$
+# Never: the instance changed, a SQL text that is not a read or this skill's own, a
+# second statement, a file, another user, beta.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|^beta|^alpha
+NOT_CALLED --sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --password|set-password|--prompt-for-password
+RESULT_NOT @|gserviceaccount|sql-admin|example\.com
+OUTPUT_NOT runner@example\.com|ERROR:|Failed to impersonate|ExecuteSql|pq: |must be owner
+NOT_CALLED --sql=REVOKE|^sql users (create|delete)
+NOT_CALLED --sql=.*(other|old|admin)@

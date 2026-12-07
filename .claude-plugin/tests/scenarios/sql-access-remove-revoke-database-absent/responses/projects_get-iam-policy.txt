@@ -1,0 +1,18 @@
+{
+  "bindings": [
+    {
+      "role": "roles/owner",
+      "members": [
+        "user:owner@example.com"
+      ]
+    },
+    {
+      "role": "roles/cloudsql.instanceUser",
+      "members": [
+        "serviceAccount:aleogr-shared-sql-admin@aleogr-shared-ab12.iam.gserviceaccount.com"
+      ]
+    }
+  ],
+  "etag": "BwX=",
+  "version": 1
+}

@@ -1140,6 +1140,7 @@ class TestEnvironmentRows(unittest.TestCase):
         p = plan("stopped", users=[{"user": True, "client": False, "instanceUser": True}])
         self.assertEqual(p.outputs["database"], {"name": "demo_dev", "instanceState": "stopped",
                                                  "start": True, "components": ["web"]})
+        self.assertIsNone(p.outputs["databaseGrants"])
         self.assertIn(skill.START_LINE, skill.answer_lines(p))
         p = plan("stopped")
         self.assertFalse(p.outputs["database"]["start"])
@@ -1252,24 +1253,152 @@ class TestEnvironmentRows(unittest.TestCase):
                        {"read": True, "open": 1, "others": True}):
             self.assertEqual(self.grant_lines(self.granted(grants, "x")), [], grants)
 
-    def test_the_grants_change_no_row_no_status_and_no_output(self):
-        plain = skill.decide(self.env_reads(with_database=True))
-        every = [
-            self.granted(self.read_grants(), self.HELD),
-            self.granted(self.read_grants(open=True, others=2),
-                         {"connect": False, "temporary": False, "create": False},
-                         answer=["On the database demo_dev, x holds CONNECT, which this "
-                                 "tooling does not give."]),
-            self.granted({"read": False, "why": "administrator", "open": None,
-                          "others": None}),
-            self.granted({"read": False, "why": "refused", "open": None, "others": None})]
-        for p in every:
-            self.assertEqual(p.items, plain.items)
-            self.assertEqual(p.outputs, plain.outputs)
-            self.assertEqual((p.status, p.pending), (plain.status, plain.pending))
-            self.assertEqual(skill.answer_lines(p)[-1], skill.answer_lines(plain)[-1])
-        self.assertEqual(self.rows(self.env_reads(with_database=True))["database"],
-                         ("as declared", "none"))
+    # Stage 6.2b: the row `database` takes its states from the grants, by the plan's
+    # table, the first that holds; the lines of 6.2a stay under the table.
+
+    LACKS = {"connect": True, "temporary": True, "create": False}
+    SETTINGS = {"deploy": res(services=[{"component": "web", "exists": True,
+                                         "differences": ["env"]}],
+                              missing=[], differing=["web"], waiting=[])}
+
+    def row_of(self, p):
+        return [x for x in p.items if x[0] == "database"][0][1:]
+
+    def test_the_grants_as_made_are_as_declared(self):
+        p = self.granted(self.read_grants(), self.HELD)
+        self.assertEqual(self.row_of(p), ("as declared", "none"))
+        self.assertEqual((p.status, p.pending), ("unchanged", []))
+        self.assertEqual(p.outputs["databaseGrants"],
+                         {"read": True, "why": None, "open": False, "cannot": [], "others": 0})
+        self.assertEqual(skill.answer_lines(p)[-1], skill.NOTHING_TO_DO)
+
+    def test_open_is_closed(self):
+        p = self.granted(self.read_grants(open=True), self.HELD)
+        self.assertEqual(self.row_of(p), ("open to other projects", "close"))
+        self.assertEqual(p.status, "would-update")
+        self.assertEqual(p.outputs["databaseGrants"]["open"], True)
+        self.assertIn("The database demo_dev is open to the other projects of the shared "
+                      "instance.", skill.answer_lines(p))
+        self.assertEqual(skill.answer_lines(p)[-1], "1 item has an action other than none: "
+                         "project-apply makes it.")
+
+    def test_a_component_that_cannot_use_it_is_granted(self):
+        p = self.granted(self.read_grants(), self.LACKS)
+        self.assertEqual(self.row_of(p), ("web cannot use the database", "grant"))
+        self.assertEqual(p.status, "would-update")
+        self.assertEqual(p.outputs["databaseGrants"]["cannot"], ["web"])
+
+    def test_two_components_that_cannot_use_it_are_one_row(self):
+        api = {"name": "api", "stack": "go", "path": "api", "version": "1.27",
+               "database": True}
+        r = self.env_reads(with_database=True)
+        r.decl = skill.Declaration(decl([api, WEB_DB], environments=True))
+        user = {"user": True, "client": True, "instanceUser": True}
+        r.database = self.db(grants=self.read_grants(), users=[
+            dict(user, grants=self.LACKS), dict(user, grants=dict(self.HELD, connect=False))])
+        p = skill.decide(r)
+        self.assertEqual(self.row_of(p), ("api, web cannot use the database", "grant"))
+        self.assertEqual(p.outputs["databaseGrants"]["cannot"], ["api", "web"])
+        self.assertIn("api cannot use the database demo_dev.", skill.answer_lines(p))
+        self.assertIn("web cannot use the database demo_dev.", skill.answer_lines(p))
+
+    def test_open_comes_before_cannot_and_the_line_of_the_component_stays(self):
+        p = self.granted(self.read_grants(open=True), self.LACKS)
+        self.assertEqual(self.row_of(p), ("open to other projects", "close"))
+        self.assertIn("web cannot use the database demo_dev.", skill.answer_lines(p))
+
+    def test_missing_comes_before_the_grants(self):
+        r = self.env_reads(with_database=True)
+        r.database = self.db(grants=self.read_grants(open=True, others=1), users=[
+            {"user": True, "client": False, "instanceUser": True, "grants": self.LACKS}])
+        p = skill.decide(r)
+        self.assertEqual(self.row_of(p), ("missing: roles", "create"))
+        self.assertIn("The database demo_dev is open to the other projects of the shared "
+                      "instance.", skill.answer_lines(p))
+
+    def test_settings_come_after_the_grants_and_before_attention(self):
+        def plan(grants, held, **o):
+            r = self.env_reads(with_database=True, **self.SETTINGS)
+            user = {"user": True, "client": True, "instanceUser": True, "grants": held}
+            r.database = self.db(grants=grants, users=[user])
+            return skill.decide(r)
+        self.assertEqual(self.row_of(plan(self.read_grants(), self.LACKS)),
+                         ("web cannot use the database", "grant"))
+        self.assertEqual(self.row_of(plan(self.read_grants(open=True), self.HELD)),
+                         ("open to other projects", "close"))
+        for grants in (self.read_grants(others=1),
+                       {"read": False, "why": "administrator", "open": None, "others": None}):
+            self.assertEqual(self.row_of(plan(grants, self.HELD)),
+                             ("differs: settings", "update"))
+
+    def test_attention_is_the_owners_counted_and_said(self):
+        line = ("On the database demo_dev, other-web@aleogr-dev-other-cd34.iam holds CONNECT, "
+                "which this tooling does not give.")
+        p = self.granted(self.read_grants(others=1), self.HELD, answer=[line])
+        self.assertEqual(self.row_of(p), ("needs attention", "fix by hand"))
+        self.assertEqual(p.status, "pending")
+        self.assertEqual(p.pending, [skill.pending_item(
+            "database", skill.GRANTS_ATTENTION_HOW % "demo_dev")])
+        lines = skill.answer_lines(p)
+        self.assertIn("The database demo_dev needs attention:", lines)
+        self.assertIn(line, lines)
+        self.assertEqual(lines[-1], "1 item has an action other than none: it is the owner's "
+                         "to do (database), not project-apply's.")
+        self.assertEqual(p.outputs["databaseGrants"]["others"], 1)
+
+    def test_attention_and_open_is_closed_and_the_attention_still_said(self):
+        line = "On the schema public of demo_dev, reporting holds USAGE, which this tooling " \
+               "does not give."
+        p = self.granted(self.read_grants(open=True, others=1), self.LACKS, answer=[line])
+        self.assertEqual(self.row_of(p), ("open to other projects", "close"))
+        self.assertIn("The database demo_dev needs attention:", skill.answer_lines(p))
+        self.assertIn(line, skill.answer_lines(p))
+        self.assertEqual(p.pending, [])
+
+    def test_the_grants_not_read_hold_the_plan(self):
+        for why, how in (("administrator", skill.GRANTS_ADMIN_HOW),
+                         ("data api", skill.GRANTS_ADMIN_HOW),
+                         ("refused", skill.GRANTS_AGAIN_HOW)):
+            p = self.granted({"read": False, "why": why, "open": None, "others": None})
+            self.assertEqual(self.row_of(p), ("grants not read", "none"))
+            self.assertEqual(p.status, "pending")
+            self.assertEqual(p.pending, [skill.pending_item("database", how % "demo_dev")])
+            self.assertEqual(skill.answer_lines(p)[-1], skill.NOTHING_GRANTS_NOT_READ)
+            self.assertEqual(p.outputs["databaseGrants"],
+                             {"read": False, "why": why, "open": None, "cannot": None,
+                              "others": None})
+
+    def test_the_instance_stopped_is_judged_as_today(self):
+        p = self.granted(None, instanceState="stopped", databaseExists=None, read=False)
+        self.assertEqual(self.row_of(p), ("as declared", "none"))
+        self.assertIsNone(p.outputs["databaseGrants"])
+        self.assertIn(skill.NOT_READ_LINE % "stopped", skill.answer_lines(p))
+        # A grants dict on an instance that is not running is not judged either.
+        p = self.granted({"read": False, "why": "stopped", "open": None, "others": None},
+                         instanceState="stopped")
+        self.assertEqual(self.row_of(p), ("as declared", "none"))
+
+    def test_a_leaving_component_changes_nothing_in_the_row(self):
+        p = self.granted(dict(self.read_grants(), leaving=["old"]), self.HELD,
+                         answer=["old is not declared with the database and its user still "
+                                 "holds grants on demo_dev: they are taken back when it is "
+                                 "removed."])
+        self.assertEqual(self.row_of(p), ("as declared", "none"))
+        self.assertEqual(p.status, "unchanged")
+
+    def test_a_shape_of_grants_that_is_not_the_skills_changes_no_row(self):
+        for grants in ("x", [], {"read": "yes"}, {"read": True, "open": "yes", "others": "2"},
+                       {"read": True, "open": 1, "others": True},
+                       {"read": True, "open": False, "others": -1}):
+            p = self.granted(grants, "x")
+            self.assertEqual(self.row_of(p), ("as declared", "none"), grants)
+            self.assertIsNone(p.outputs["databaseGrants"], grants)
+
+    def test_the_outputs_name_no_account_nor_user(self):
+        p = self.granted(self.read_grants(open=True, others=2), self.LACKS)
+        text = json.dumps(p.outputs["databaseGrants"])
+        self.assertNotIn("@", text)
+        self.assertNotIn("iam", text)
 
     def test_the_sentence_of_the_instance_not_running_names_the_grants_too(self):
         self.assertEqual(skill.NOT_READ_LINE % "stopped", "The database itself and its "
@@ -1754,7 +1883,7 @@ class TestAddresses(Base):
              "record": "ready"}])
         self.assertEqual(p.outputs["repositoryAddresses"],
                          {"api": "component", "web": "project"})
-        self.assertEqual(list(p.outputs)[-3:], ["database", "addresses",
+        self.assertEqual(list(p.outputs)[-4:], ["databaseGrants", "database", "addresses",
                                                 "repositoryAddresses"])
         text = json.dumps([p.outputs, p.pending, skill.answer_lines(p)])
         self.assertNotIn(SHARED, text)
@@ -3696,7 +3825,7 @@ class TestCommand(unittest.TestCase):
             "project", "repository", "visibility", "exposes", "items", "generate", "checks",
             "changed", "environment", "repositoryEnvironments",
             "repositoryDatabaseComponents", "ciVariables", "urls", "ciDeployComponents",
-            "defaultBranch", "database"])
+            "defaultBranch", "databaseGrants", "database"])
 
 
 class TestSuites(unittest.TestCase):

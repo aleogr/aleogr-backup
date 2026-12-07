@@ -1,5 +1,6 @@
 # Stage 6.2a: web's user lacks CREATE on the schema public: one line says web cannot use
-# the database, by the component's name (never its account). Nothing else changes.
+# the database, by the component's name (never its account). Stage 6.2b: the row says it
+# too, with the action grant.
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
 COUNT 2 ^sql instances execute-sql
@@ -10,12 +11,13 @@ OUTPUT_NOT The database demo_dev needs attention:
 OUTPUT_NOT The grants of the database demo_dev were not read|Run /aleogr:platform-plan: the platform's database administrator
 OUTPUT_NOT which this tooling does not give|not by cloudsqlsuperuser|not by pg_database_owner|not even its owner
 OUTPUT "item": "services", "state": "as declared", "action": "none" \},\s*$
-OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
+OUTPUT "item": "database", "state": "web cannot use the database", "action": "grant" \},\s*$
 OUTPUT "item": "ci secrets", "state": "as declared", "action": "none" \}\s*$
 OUTPUT "database": \{ "name": "demo_dev", "instanceState": "running", "start": false, "components": \["web"\] \}
-OUTPUT nothing to do
-OUTPUT "status": "unchanged"
-OUTPUT_NOT "(grants|open|others)"
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT \| database \| web cannot use the database \| grant \|
+OUTPUT "status": "would-update"
+OUTPUT "databaseGrants": \{ "read": true, "why": null, "open": false, "cannot": \["web"\], "others": 0 \},$
 # Every database scenario of the plan: the instance is never started or changed, nothing is
 # created, the nested blocks are input only, and no e-mail of a component nor the shared
 # project id reaches the result block.

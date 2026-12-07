@@ -1,0 +1,30 @@
+[
+  {
+    "name": "postgres",
+    "host": "",
+    "instance": "aleogr-shared",
+    "project": "aleogr-shared-ab12",
+    "type": "BUILT_IN"
+  },
+  {
+    "name": "aleogr-shared-sql-admin@aleogr-shared-ab12.iam",
+    "host": "",
+    "instance": "aleogr-shared",
+    "project": "aleogr-shared-ab12",
+    "type": "CLOUD_IAM_SERVICE_ACCOUNT"
+  },
+  {
+    "name": "demo-web@aleogr-dev-demo-ab12.iam",
+    "host": "",
+    "instance": "aleogr-shared",
+    "project": "aleogr-shared-ab12",
+    "type": "CLOUD_IAM_SERVICE_ACCOUNT"
+  },
+  {
+    "name": "other-web@aleogr-dev-other-cd34.iam",
+    "host": "",
+    "instance": "aleogr-shared",
+    "project": "aleogr-shared-ab12",
+    "type": "CLOUD_IAM_SERVICE_ACCOUNT"
+  }
+]

@@ -145,8 +145,9 @@ NOT_READ_LINE = "The database itself and its grants were not read: the shared in
 NOT_READ_UNKNOWN_LINE = ("The database itself and its grants were not read: the state of the "
                          "shared instance is not known; /aleogr:platform-plan shows it.")
 # Stage 6.2a: what gcp-cloud-sql_database-describe read of the grants, said under the
-# table. These lines change no row, no status, no output and nothing project-apply does:
-# the states and the writes that act on them come with stage 6.2b.
+# table. Stage 6.2b gives the row `database` its states from the same read
+# (grants_judged, database_row); these lines stay under the table, so that what a row
+# hides behind a higher one is still said.
 GRANTS_OPEN_LINE = "The database %s is open to the other projects of the shared instance."
 GRANTS_CANNOT_LINE = "%s cannot use the database %s."
 GRANTS_ATTENTION_LINE = "The database %s needs attention:"
@@ -163,6 +164,24 @@ GRANTS_ADMIN_WHYS = ("administrator", "data api", "user")
 # where a line of its answer is recognised, to be relayed as written.
 GRANTS_OTHER_TAILS = ("which this tooling does not give.", "not by cloudsqlsuperuser.",
                       "not by pg_database_owner.", "not even its owner.")
+# Stage 6.2b: the states of the row `database` that the grants give (the plan's table,
+# docs/plans/2026-12-07-stage-6-2b.md), in their order after `missing`.
+OPEN_STATE = "open to other projects"
+CANNOT_STATE = "%s cannot use the database"
+GRANTS_NOT_READ = "grants not read"
+# The `how` of the row `needs attention` (the grants of somebody else, never changed) and
+# of the row `grants not read`, by the read's why.
+GRANTS_ATTENTION_HOW = ("look at the grants of the database %s that the plan names: this "
+                        "tooling does not give them and never changes them; then run "
+                        "/aleogr:project-plan again")
+GRANTS_ADMIN_HOW = ("the grants of the database %s were not read: run /aleogr:platform-plan, "
+                    "which shows what the platform's database administrator lacks, then "
+                    "/aleogr:project-plan once it is ready")
+GRANTS_AGAIN_HOW = ("the grants of the database %s were not read: run /aleogr:project-plan "
+                    "again")
+# The last line of a plan whose only row that is not as declared is `grants not read`.
+NOTHING_GRANTS_NOT_READ = ("Nothing else is to be made: the grants of the database are judged "
+                           "once they are read.")
 START_LINE = ("project-apply starts the shared instance (about twelve minutes); it then runs, "
               "charged by the hour, until the night stop.")
 STARTING_LINE = ("The shared instance is starting: project-apply confirm=yes waits until it "
@@ -3487,8 +3506,19 @@ def database_row(r, earlier):
     words = database_words(r)
     if any(w in words for w in ("database", "user", "roles")):
         return ("database", "missing: %s" % ", ".join(words), "create")
+    # Stage 6.2b: the grants, by the plan's table, the first that holds. One run makes
+    # everything the rows above it name; `needs attention` is never changed.
+    g = grants_judged(r)
+    if g is not None and g["read"] and g["open"]:
+        return ("database", OPEN_STATE, "close")
+    if g is not None and g["read"] and g["cannot"]:
+        return ("database", CANNOT_STATE % ", ".join(g["cannot"]), "grant")
     if words == ["settings"]:
         return ("database", "differs: settings", "update")
+    if g is not None and g["read"] and g["others"]:
+        return ("database", ATTENTION, "fix by hand")
+    if g is not None and not g["read"]:
+        return ("database", GRANTS_NOT_READ, NONE)
     return ("database", "as declared", NONE)
 
 
@@ -3683,7 +3713,9 @@ def status(r, items):
     database = _row(items, "database")
     shared = database is not None and database[1] == SHARED_PLATFORM
     if all(a == NONE for a in actions):
-        return "pending" if shared else "unchanged"
+        # Stage 6.2b: the grants not read hold the plan as the shared platform does.
+        held = shared or (database is not None and database[1] == GRANTS_NOT_READ)
+        return "pending" if held else "unchanged"
     if _row(items, "repository")[2] == "create":
         return "would-create"
     if any(a in WRITE_ACTIONS for a in actions):
@@ -3706,6 +3738,56 @@ def instance_state(r):
     if r.database is None or _failed(r.database):
         return None
     return _out(r.database).get("instanceState")
+
+
+_WHY_RE = re.compile(r"[a-z][a-z ]{0,30}")
+
+
+def grants_judged(r):
+    """What the row `database` takes of the grants (stage 6.2b), from the one call of
+    gcp-cloud-sql_database-describe of step 13a, or None when they were not looked at
+    (the instance not running, the database absent, no read of the database) or the shape
+    is not the skill's (as grants_lines, which then says nothing):
+    {"read": False, "why": <sql_answer's word or None>} when the instance runs and they
+    were not read; else {"read": True, "why": None, "open": bool, "others": int, "cannot":
+    [the declared components whose user lacks CONNECT, TEMPORARY or CREATE, in the
+    declaration's order]}. A `leaving` component (the removal's) changes nothing here."""
+    if r.database is None or _failed(r.database):
+        return None
+    o = _out(r.database)
+    grants = o.get("grants")
+    if o.get("instanceState") != "running" or not isinstance(grants, dict):
+        return None
+    if grants.get("read") is False:
+        why = grants.get("why")
+        return {"read": False,
+                "why": why if isinstance(why, str) and _WHY_RE.fullmatch(why) else None}
+    is_open, others = grants.get("open"), grants.get("others")
+    if grants.get("read") is not True or not isinstance(is_open, bool) \
+            or not isinstance(others, int) or isinstance(others, bool) or others < 0:
+        return None
+    cannot = []
+    users = o.get("users")
+    names = r.decl.database_names
+    if isinstance(users, list) and len(users) == len(names):
+        for name, user in zip(names, users):
+            held = user.get("grants") if isinstance(user, dict) else None
+            if isinstance(held, dict) and any(held.get(k) is not True
+                                              for k in ("connect", "temporary", "create")):
+                cannot.append(name)
+    return {"read": True, "why": None, "open": is_open, "others": others, "cannot": cannot}
+
+
+def grants_output(r):
+    """outputs.databaseGrants: what the row says of the grants, for project-apply and
+    the owner. None when they were not looked at; the components only, never a user."""
+    g = grants_judged(r)
+    if g is None:
+        return None
+    if not g["read"]:
+        return {"read": False, "why": g["why"], "open": None, "cannot": None, "others": None}
+    return {"read": True, "why": None, "open": g["open"], "cannot": list(g["cannot"]),
+            "others": g["others"]}
 
 
 def grants_lines(r):
@@ -4344,6 +4426,9 @@ def _outputs(r, items, d, environment, ci_ran):
         "urls": urls(r),
         "ciDeployComponents": sorted(r.deploy_list or []) if ci_ran else None,
         "defaultBranch": r.ci_default_branch if ci_ran else None,
+        # Stage 6.2b: what the row `database` says of the grants (grants_output).
+        "databaseGrants": (grants_output(r) if database_output(r, items) is not None
+                           else None),
         "database": database_output(r, items),
     }
 
@@ -4433,6 +4518,12 @@ def pending(r, items):
             add(pending_item("database", TOO_LONG_HOW % (n, length)))
     if database is not None and database[1] == SHARED_PLATFORM:
         add(pending_item("database", SHARED_HOW % ", ".join(r.decl.database_names)))
+    if database is not None and database[1] == ATTENTION:
+        add(pending_item("database", GRANTS_ATTENTION_HOW % r.decl.database))
+    if database is not None and database[1] == GRANTS_NOT_READ:
+        g = grants_judged(r) or {}
+        add(pending_item("database", (GRANTS_ADMIN_HOW if g.get("why") in GRANTS_ADMIN_WHYS
+                                      else GRANTS_AGAIN_HOW) % r.decl.database))
     return out
 
 
@@ -4653,6 +4744,8 @@ def _last_line(p):
     if not acting:
         if database is not None and database[1] == SHARED_PLATFORM:
             return NOTHING_FOR_DATABASE
+        if database is not None and database[1] == GRANTS_NOT_READ:
+            return NOTHING_GRANTS_NOT_READ
         return NOTHING_TO_DO
     owners = [row for row in acting if row[2] in OWNER_ACTIONS]
     made = len(acting) - len(owners)

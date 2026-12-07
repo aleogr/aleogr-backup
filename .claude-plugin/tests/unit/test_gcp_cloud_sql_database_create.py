@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from helpers import aleogr_common as common, load_skill, plugin_root  # noqa: E402
+import sql_fixtures as F  # noqa: E402
 
 PLUGIN = "aleogr-db-gcp-cloud-sql"
 SKILL = "gcp-cloud-sql_database-create"
@@ -32,6 +33,10 @@ OPERATIONS = ("gcloud sql operations list --instance=aleogr-shared --project=ale
               "--filter=status!=DONE --limit=10 --format=value(operationType,status)")
 LIST = ("gcloud sql databases list --instance=aleogr-shared --project=aleogr-shared-ab12 "
         "--format=value(name)")
+# Stage 6.2b: the first SQL read, the database as this tooling makes it (closed): no
+# gate and no SQL write (test_gcp_cloud_sql_grants holds the closing).
+FIRST = F.FIRST
+CLOSED = F.first("demo_dev", [(F.SU, F.ALL)])
 OK = common.Completed(0, "", "")
 FAIL = common.Completed(1, "", "ERROR: some text")
 
@@ -60,7 +65,7 @@ class FakeContext(common.Context):
         return self.write_answer
 
     def read(self, argv, timeout=None):
-        assert common.read_refusal(argv) is None, argv
+        assert common.read_refusal(argv, PLUGIN) is None, argv
         line = " ".join(argv)
         self.log.append(line)
         seq = self.answers.get(line)
@@ -72,7 +77,8 @@ class FakeContext(common.Context):
 def run(answers=None, write=OK, **over):
     args = dict(ARGS, **over)
     args = {k: v for k, v in args.items() if v is not None}
-    base = {DESCRIBE: instance(), OPERATIONS: OK, LIST: [listing(), listing("demo_dev")]}
+    base = {DESCRIBE: instance(), OPERATIONS: OK, LIST: [listing(), listing("demo_dev")],
+            FIRST: CLOSED}
     base.update(answers or {})
     ctx = FakeContext(args, base, write)
     return skill.run(dict(args), ctx), ctx
@@ -83,10 +89,10 @@ class TestGoldenCommand(unittest.TestCase):
         r, ctx = run()
         self.assertEqual(r.status, "created")
         self.assertEqual(ctx.writes, [GOLDEN_CREATE])
-        self.assertEqual(ctx.log, [DESCRIBE, OPERATIONS, LIST, GOLDEN_CREATE, LIST])
+        self.assertEqual(ctx.log, [DESCRIBE, OPERATIONS, LIST, GOLDEN_CREATE, LIST, FIRST])
         self.assertIsNone(common.write_refusal(SKILL, GOLDEN_CREATE.split(" "), root=ROOT))
         self.assertEqual(r.block["outputs"], {"instanceState": "running", "database": "demo_dev",
-                                              "exists": True})
+                                              "exists": True, "open": False, "why": None})
         self.assertEqual(len(r.block["resources"]), 2)
 
     def test_the_hyphen_of_the_project(self):

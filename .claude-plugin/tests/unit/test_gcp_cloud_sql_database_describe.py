@@ -180,15 +180,16 @@ CT = ("CONNECT", "TEMPORARY")
 CU = ("CREATE", "USAGE")
 
 
-def db_rows(grants, owner=SU, database=DB):
+def db_rows(grants, owner=SU, database=DB, grantable="false"):
     """The first read's rows of one database: grants is [(grantee, privileges)]."""
     return [{"database": database, "owner": owner, "grantee": g, "privilege": p,
-             "admin": "true"} for g, privileges in grants for p in privileges]
-
-
-def schema_rows(grants, owner=PDO):
-    return [{"schema": "public", "owner": owner, "grantee": g, "privilege": p}
+             "grantable": grantable, "admin": "true"}
             for g, privileges in grants for p in privileges]
+
+
+def schema_rows(grants, owner=PDO, grantable="false"):
+    return [{"schema": "public", "owner": owner, "grantee": g, "privilege": p,
+             "grantable": grantable} for g, privileges in grants for p in privileges]
 
 
 MADE_DB = [(SU, ALL), (API_USER, CT), (WEB_USER, CT)]
@@ -209,11 +210,11 @@ def answer(rows, columns):
 
 
 def first(rows):
-    return answer(rows, ("database", "owner", "grantee", "privilege", "admin"))
+    return answer(rows, ("database", "owner", "grantee", "privilege", "grantable", "admin"))
 
 
 def second(rows):
-    return answer(rows, ("schema", "owner", "grantee", "privilege"))
+    return answer(rows, ("schema", "owner", "grantee", "privilege", "grantable"))
 
 
 def judge(database_grants=None, schema_grants=None, db_owner=SU, schema_owner=PDO,
@@ -236,7 +237,8 @@ class TestTheGrantsTable(unittest.TestCase):
 
     def as_made(self, got, others=0):
         grants, per_account, lines = got
-        self.assertEqual(grants, {"read": True, "why": None, "open": False, "others": others})
+        self.assertEqual(grants, {"read": True, "why": None, "open": False, "others": others,
+                                  "leaving": []})
         self.assertEqual(per_account, [GRANTED, GRANTED])
         return lines
 
@@ -246,7 +248,8 @@ class TestTheGrantsTable(unittest.TestCase):
 
     def test_database_public_is_open(self):
         grants, per_account, lines = judge([("PUBLIC", CT)] + MADE_DB)
-        self.assertEqual(grants, {"read": True, "why": None, "open": True, "others": 0})
+        self.assertEqual(grants, {"read": True, "why": None, "open": True, "others": 0,
+                                  "leaving": []})
         self.assertEqual(lines, ["The database my_app_dev is open to the other projects of "
                                  "the shared instance: PUBLIC holds CONNECT, TEMPORARY on it."])
         grants, _, lines = judge([("PUBLIC", ("CREATE",))] + MADE_DB)
@@ -338,7 +341,8 @@ class TestTheGrantsTable(unittest.TestCase):
 
     def test_other_no_row_for_the_database(self):
         grants, per_account, lines = judge([], MADE_SCHEMA)
-        self.assertEqual(grants, {"read": True, "why": None, "open": False, "others": 1})
+        self.assertEqual(grants, {"read": True, "why": None, "open": False, "others": 1,
+                                  "leaving": []})
         self.assertEqual([p["connect"] for p in per_account], [False, False])
         self.assertEqual(lines[-1], "Nobody holds any privilege on the database my_app_dev, "
                                     "not even its owner.")
@@ -369,7 +373,8 @@ class TestTheGrantsRead(unittest.TestCase):
         self.assertEqual(ctx.argvs[-1], common.sql_read_command(
             "aleogr-shared-ab12", "aleogr-shared", DB, common.SQL_READ_SCHEMA))
         self.assertEqual(r.status, "unchanged")
-        self.assertEqual(o["grants"], {"read": True, "why": None, "open": False, "others": 0})
+        self.assertEqual(o["grants"], {"read": True, "why": None, "open": False, "others": 0,
+                                       "leaving": []})
         self.assertEqual([u["grants"] for u in o["users"]], [GRANTED, GRANTED])
         self.assertEqual(r.lines[-1], skill.GRANTS_AS_MADE % DB)
         self.assertTrue(r.lines[-2].startswith("Account 2 ("))
@@ -380,7 +385,8 @@ class TestTheGrantsRead(unittest.TestCase):
                       second(schema_rows(MADE_SCHEMA[:3])))
         r = skill.run(dict(ARGS), ctx)
         o = r.block["outputs"]
-        self.assertEqual(o["grants"], {"read": True, "why": None, "open": True, "others": 0})
+        self.assertEqual(o["grants"], {"read": True, "why": None, "open": True, "others": 0,
+                                       "leaving": []})
         self.assertEqual([u["grants"] for u in o["users"]], [NOTHING, NOTHING])
         self.assertEqual(len(r.lines), 7)
 
@@ -426,7 +432,7 @@ class TestTheGrantsRead(unittest.TestCase):
                 o = r.block["outputs"]
                 self.assertEqual(r.status, "unchanged")
                 self.assertEqual(o["grants"], {"read": False, "why": why, "open": None,
-                                               "others": None})
+                                               "others": None, "leaving": None})
                 self.assertEqual([u["grants"] for u in o["users"]], [None, None])
                 self.assertEqual((o["read"], o["databaseExists"]), (True, True))
                 self.assertEqual(r.lines[-1], sentence % DB)
@@ -443,7 +449,7 @@ class TestTheGrantsRead(unittest.TestCase):
         o = r.block["outputs"]
         self.assertEqual(r.status, "unchanged")
         self.assertEqual(o["grants"], {"read": False, "why": "refused", "open": None,
-                                       "others": None})
+                                       "others": None, "leaving": None})
         self.assertEqual([u["grants"] for u in o["users"]], [None, None])
         self.assertEqual(r.lines[-1], skill.GRANTS_NO_ANSWER % DB)
         self.assertNotIn("open to the other projects", "\n".join(r.lines))
@@ -555,6 +561,174 @@ class TestTheGrantsRead(unittest.TestCase):
         r = skill.run(dict(ARGS), ctx)
         self.assertEqual(r.block["outputs"]["grants"]["others"], 1)
         self.assertNotIn("@", common.render_block(r.block))
+
+
+# Stage 6.2b: the column `grantable` and the kind `leaving`, on a project whose accounts are
+# its own (`demo`, the project id of WEB and API).
+DEMO = "demo_dev"
+OLD_USER = "demo-old@aleogr-dev-demo-ab12.iam"  # a component of demo no longer declared
+
+
+def demo(database_grants, schema_grants, accounts=(WEB, API), passing=(), **kw):
+    """skill.judge on demo_dev; the grantees in `passing` may pass on what they hold."""
+    def rows(grants, make):
+        out = []
+        for g, privileges in grants:
+            out += make([(g, privileges)], grantable="true" if g in passing else "false")
+        return out
+    return skill.judge(DEMO, list(accounts),
+                       rows(database_grants, lambda gs, **k: db_rows(gs, database=DEMO, **k)),
+                       rows(schema_grants, schema_rows), **kw)
+
+
+class TestGrantableAndLeaving(unittest.TestCase):
+    """One test per new row of the plan's table (stage 6.2b, task 3)."""
+
+    def test_an_accounts_user_that_may_pass_on_on_the_database_is_other(self):
+        grants, per_account, lines = demo(MADE_DB, MADE_SCHEMA, passing=(WEB_USER,))
+        self.assertEqual(grants, {"read": True, "why": None, "open": False, "others": 2,
+                                  "leaving": []})
+        self.assertEqual(per_account, [GRANTED, GRANTED])
+        self.assertEqual(lines, [
+            "On the database demo_dev, the user of web may pass on CONNECT, TEMPORARY, which "
+            "this tooling does not give.",
+            "On the schema public of demo_dev, the user of web may pass on CREATE, which this "
+            "tooling does not give."])
+        self.assertNotIn("@", "\n".join(lines))
+
+    def test_the_lines_of_passing_on_name_a_component_never_a_user(self):
+        """Stage 6.2b: a line may name a database and a component, never an account or a
+        database user: a user of `accounts` by its component, or by its account's number
+        when its name is not `<project>-<component>@…`."""
+        other = "x-web@aleogr-dev-demo-ab12.iam.gserviceaccount.com"
+        other_user = "x-web@aleogr-dev-demo-ab12.iam"
+        grants, _, lines = demo([(SU, ALL), (other_user, CT)], [], accounts=(WEB, other),
+                                passing=(other_user,))
+        self.assertIn("On the database demo_dev, the user of account 2 may pass on CONNECT, "
+                      "TEMPORARY, which this tooling does not give.", lines)
+        self.assertNotIn("@", "\n".join(lines))
+
+    def test_the_schemas_twin(self):
+        rows = schema_rows(MADE_SCHEMA[:4]) + schema_rows([(WEB_USER, ("CREATE",))],
+                                                           grantable="true")
+        grants, _, lines = skill.judge(DEMO, [WEB, API], db_rows(MADE_DB, database=DEMO), rows)
+        self.assertEqual(grants["others"], 1)
+        self.assertEqual(lines, ["On the schema public of demo_dev, the user of web may pass "
+                                 "on CREATE, which this tooling does not give."])
+
+    def test_any_value_but_false_may_pass_on(self):
+        rows = db_rows(MADE_DB, database=DEMO)
+        rows[-1]["grantable"] = "t"  # WEB_USER's TEMPORARY
+        grants, _, lines = skill.judge(DEMO, [WEB, API], rows, schema_rows(MADE_SCHEMA))
+        self.assertEqual(grants["others"], 1)
+        self.assertEqual(lines, ["On the database demo_dev, the user of web may pass on "
+                                 "TEMPORARY, which this tooling does not give."])
+
+    def test_grantable_is_not_judged_for_any_other_grantee(self):
+        stranger = "other-web@aleogr-dev-other-cd34.iam"
+        grants, _, lines = demo(MADE_DB + [("PUBLIC", CT), (stranger, CT)],
+                                MADE_SCHEMA + [(stranger, ("USAGE",))],
+                                passing=(SU, PDO, "PUBLIC", stranger))
+        self.assertEqual((grants["open"], grants["others"], grants["leaving"]), (True, 2, []))
+        self.assertNotIn("may pass on", "\n".join(lines))
+        self.assertEqual(lines[1:], [
+            "On the database demo_dev, %s holds CONNECT, TEMPORARY, which this tooling does "
+            "not give." % stranger,
+            "On the schema public of demo_dev, %s holds USAGE, which this tooling does not "
+            "give." % stranger])
+
+    def test_a_leaving_user(self):
+        grants, per_account, lines = demo(MADE_DB + [(OLD_USER, CT)],
+                                          MADE_SCHEMA + [(OLD_USER, ("CREATE",))])
+        self.assertEqual(grants, {"read": True, "why": None, "open": False, "others": 0,
+                                  "leaving": ["old"]})
+        self.assertEqual(per_account, [GRANTED, GRANTED])
+        self.assertEqual(lines, ["old is not declared with the database and its user still "
+                                 "holds grants on demo_dev: they are taken back when it is "
+                                 "removed."])
+        # Only on the schema, or holding what this tooling does not give: still leaving,
+        # its grants the removal's to take back.
+        grants, _, lines = demo(MADE_DB + [(OLD_USER, ALL)],
+                                MADE_SCHEMA + [(OLD_USER, ("USAGE",))])
+        self.assertEqual((grants["others"], grants["leaving"]), (0, ["old"]))
+        grants, _, _ = demo(MADE_DB, MADE_SCHEMA + [(OLD_USER, ("CREATE",))])
+        self.assertEqual((grants["others"], grants["leaving"]), (0, ["old"]))
+
+    def test_leaving_components_once_each_in_the_order_of_the_rows(self):
+        older = "demo-older@aleogr-dev-demo-ab12.iam"
+        grants, _, lines = demo(MADE_DB + [(OLD_USER, CT)],
+                                MADE_SCHEMA + [(older, ("CREATE",)), (OLD_USER, ("CREATE",))])
+        self.assertEqual(grants["leaving"], ["old", "older"])
+        self.assertEqual([line.split(" ")[0] for line in lines], ["old", "older"])
+
+    def test_a_leaving_user_that_may_pass_on_is_other_and_still_leaving(self):
+        grants, _, lines = demo(MADE_DB + [(OLD_USER, CT)], MADE_SCHEMA, passing=(OLD_USER,))
+        self.assertEqual((grants["others"], grants["leaving"]), (1, ["old"]))
+        self.assertEqual(lines, [
+            "On the database demo_dev, the user of old may pass on CONNECT, TEMPORARY, which "
+            "this tooling does not give.",
+            "old is not declared with the database and its user still holds grants on "
+            "demo_dev: they are taken back when it is removed."])
+
+    def test_a_project_whose_name_only_begins_the_same_is_other(self):
+        for grantee in ("demo-x-web@aleogr-dev-demo-x-cd34.iam",  # project demo-x
+                        "demox-web@aleogr-dev-demo-ab12.iam",     # not <project>-
+                        "demo-old@aleogr-hom-demo-ef56.iam",      # another environment
+                        "demo-@aleogr-dev-demo-ab12.iam",         # no component
+                        "demo-deploy-x@aleogr-dev-demo-ab12.iam",  # not a component's name
+                        "demo-old@aleogr-dev-demo-ab12.iam.x"):
+            with self.subTest(grantee=grantee):
+                grants, _, lines = demo(MADE_DB + [(grantee, CT)], MADE_SCHEMA)
+                self.assertEqual((grants["others"], grants["leaving"]), (1, []))
+                self.assertTrue(lines[0].endswith("holds CONNECT, TEMPORARY, which this "
+                                                  "tooling does not give."), lines)
+
+    def test_leaving_needs_the_one_project_id_of_the_accounts(self):
+        rows = (MADE_DB + [(OLD_USER, CT)], MADE_SCHEMA)
+        # No account: nobody is known to be the project's, unless the caller names its id.
+        grants, per_account, _ = demo(*rows, accounts=())
+        self.assertEqual((per_account, grants["leaving"]), ([], []))
+        # The three users on the database, and the two declared ones' CREATE on the schema.
+        self.assertEqual(grants["others"], 5)
+        grants, _, _ = demo(*rows, accounts=(), project_id="aleogr-dev-demo-ab12")
+        self.assertEqual(grants["leaving"], ["api", "web", "old"])  # the order of the rows
+        self.assertEqual(grants["others"], 0)
+        # Accounts of two project ids: none.
+        grants, _, _ = demo(*rows, accounts=(WEB, "demo-x@aleogr-dev-demo-ff99.iam."
+                                                  "gserviceaccount.com"))
+        self.assertEqual(grants["leaving"], [])
+
+    def test_lines_order_with_leaving(self):
+        _, _, lines = demo([("PUBLIC", CT), (SU, ALL), (OLD_USER, CT), ("zed", ("CONNECT",)),
+                            (API_USER, CT)], MADE_SCHEMA)
+        self.assertEqual([line.split(",")[0].split(":")[0].split(" ")[0] for line in lines],
+                         ["The", "Account", "On", "old"])
+
+    def test_a_row_without_grantable_is_unreadable(self):
+        for which in ("first", "second"):
+            with self.subTest(read=which):
+                d_rows, s_rows = db_rows(MADE_DB), schema_rows(MADE_SCHEMA)
+                if which == "first":
+                    one = answer(d_rows, ("database", "owner", "grantee", "privilege", "admin"))
+                    ctx = running(one, second(s_rows))
+                else:
+                    ctx = running(first(d_rows),
+                                  answer(s_rows, ("schema", "owner", "grantee", "privilege")))
+                o = skill.run(dict(ARGS), ctx).block["outputs"]
+                self.assertEqual(o["grants"], {"read": False, "why": "unreadable", "open": None,
+                                               "others": None, "leaving": None})
+                self.assertEqual(ctx.calls.count(SQL), 1 if which == "first" else 2)
+
+    def test_judge_is_one_copy_the_plugins_modules_can_call(self):
+        """The writing skills load this module from its file, as
+        gcp_cloud_sql_database_remove loads its sibling: the same judge, not a copy."""
+        remove = load_skill(PLUGIN, "gcp-cloud-sql_database-remove")
+        sibling = remove._sibling("gcp_cloud_sql_database_describe")
+        self.assertEqual(sibling.judge.__code__.co_filename, skill.judge.__code__.co_filename)
+        got = sibling.judge(DEMO, [WEB], db_rows(MADE_DB + [(OLD_USER, CT)], database=DEMO),
+                            schema_rows(MADE_SCHEMA))
+        self.assertEqual(got[0]["leaving"], ["api", "old"])
+        self.assertEqual(got[1], [GRANTED])
 
 
 if __name__ == "__main__":

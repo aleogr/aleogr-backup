@@ -1,0 +1,28 @@
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT d\.datname AS database
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema
+COUNT 2 ^sql instances execute-sql
+
+# Stage 6.2b: web's user holds what the tooling gives, but may pass CONNECT on: needs
+# attention, to fix by hand, counted as the owner's, with its item; the skill's line is
+# relayed as it wrote it, and nothing is changed.
+OUTPUT "item": "database", "state": "needs attention", "action": "fix by hand" \},\s*$
+OUTPUT \| database \| needs attention \| fix by hand \|
+OUTPUT ^The database demo_dev needs attention:$
+OUTPUT ^On the database demo_dev, the user of web may pass on CONNECT, which this tooling does not give\.$
+OUTPUT_NOT may pass on .*@|@.* may pass on
+OUTPUT ^1 item has an action other than none: it is the owner's to do \(database\), not project-apply's\.$
+OUTPUT "status": "pending"
+OUTPUT "item": "database", "reason": "manual", "how": "look at the grants of the database demo_dev that the plan names: this tooling does not give them and never changes them; then run /aleogr:project-plan again"
+OUTPUT "databaseGrants": \{ "read": true, "why": null, "open": false, "cannot": \[\], "others": 1 \},$
+OUTPUT_NOT open to the other projects|cannot use the database|were not read|nothing to do
+# Every database scenario of the plan: the instance is never started or changed, nothing is
+# created, the nested blocks are input only, and no e-mail of a component nor the shared
+# project id reaches the result block; no SQL but the two reads.
+NOT_CALLED instances patch
+NOT_CALLED ^sql (instances (patch|restart|create|delete)|databases create|users create)
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
+NOT_CALLED ^go
+NOT_CALLED --sql=(GRANT|REVOKE)|--sql=.*;
+OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|database-describe|variables-set|setup|ci-setup)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|other-web@|\.iam"

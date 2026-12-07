@@ -1,0 +1,19 @@
+# A database found open is closed: the gate, the REVOKE, the read again: updated.
+NOT_CALLED ^sql databases create
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$
+AT_MOST 1 --sql=REVOKE
+ORDER ^config get-value account >> --sql=REVOKE
+OUTPUT "status": "updated"
+OUTPUT "open": false,$
+OUTPUT ^The database demo_dev was closed to the other projects of the shared instance by this run\.$
+# Never: the instance changed, a SQL text that is not a read or this skill's own, a
+# second statement, a file, another user, beta.
+NOT_CALLED ^sql instances (patch|restart|delete|create)
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|^beta|^alpha
+NOT_CALLED --sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+NOT_CALLED --password|set-password|--prompt-for-password
+RESULT_NOT @|gserviceaccount|sql-admin|example\.com
+OUTPUT_NOT runner@example\.com|ERROR:|Failed to impersonate|ExecuteSql|pq: |must be owner
+OUTPUT_NOT @
+NOT_CALLED --sql=(GRANT|REVOKE ALL ON (SCHEMA|DATABASE "demo_dev" FROM "))|^sql users (create|delete)|add-iam-policy-binding
+NOT_CALLED --database=demo_dev

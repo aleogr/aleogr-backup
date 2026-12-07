@@ -2,14 +2,14 @@
   "messages": [{ "message": "Execution complete. 1 result set(s) returned.", "severity": "INFO" }],
   "metadata": { "sqlStatementExecutionTime": "0.004s" },
   "results": [{
-    "columns": [{ "name": "schema", "type": "name" }, { "name": "owner", "type": "name" }, { "name": "grantee", "type": "name" }, { "name": "privilege", "type": "text" }],
+    "columns": [{ "name": "schema", "type": "name" }, { "name": "owner", "type": "name" }, { "name": "grantee", "type": "name" }, { "name": "privilege", "type": "text" }, { "name": "grantable", "type": "bool" }],
     "rows": [
-      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "PUBLIC" }, { "value": "USAGE" }] },
-      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "cloudsqlsuperuser" }, { "value": "CREATE" }] },
-      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "cloudsqlsuperuser" }, { "value": "USAGE" }] },
-      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "demo-web@aleogr-dev-demo-ab12.iam" }, { "value": "CREATE" }] },
-      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "pg_database_owner" }, { "value": "CREATE" }] },
-      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "pg_database_owner" }, { "value": "USAGE" }] }
+      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "PUBLIC" }, { "value": "USAGE" }, { "value": "false" }] },
+      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "cloudsqlsuperuser" }, { "value": "CREATE" }, { "value": "false" }] },
+      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "cloudsqlsuperuser" }, { "value": "USAGE" }, { "value": "false" }] },
+      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "demo-web@aleogr-dev-demo-ab12.iam" }, { "value": "CREATE" }, { "value": "false" }] },
+      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "pg_database_owner" }, { "value": "CREATE" }, { "value": "false" }] },
+      { "values": [{ "value": "public" }, { "value": "pg_database_owner" }, { "value": "pg_database_owner" }, { "value": "USAGE" }, { "value": "false" }] }
     ]
   }]
 }

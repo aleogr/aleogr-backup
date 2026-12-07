@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from helpers import aleogr_common as common, load_skill, plugin_root  # noqa: E402
+import sql_fixtures as F  # noqa: E402
 
 PLUGIN = "aleogr-db-gcp-cloud-sql"
 SKILL = "gcp-cloud-sql_access-grant"
@@ -27,7 +28,7 @@ skill = load_skill(PLUGIN, SKILL)
 
 ACCOUNT = "demo-web@aleogr-dev-demo-ab12.iam.gserviceaccount.com"
 ARGS = {"sharedProjectId": "aleogr-shared-ab12", "instance": "aleogr-shared",
-        "account": ACCOUNT, "mode": "apply"}
+        "account": ACCOUNT, "project": "demo", "environment": "dev", "mode": "apply"}
 GOLDEN_USER = ("gcloud sql users create demo-web@aleogr-dev-demo-ab12.iam --instance=aleogr-shared "
                "--project=aleogr-shared-ab12 --type=cloud_iam_service_account --quiet")
 GOLDEN_CLIENT = ("gcloud projects add-iam-policy-binding aleogr-shared-ab12 "
@@ -68,6 +69,12 @@ def users(*names):
 
 USER = "demo-web@aleogr-dev-demo-ab12.iam"
 BOTH = (skill.CLIENT, skill.INSTANCE_USER)
+# Stage 6.2b: the two SQL reads, the grants as this tooling makes them (held): no gate
+# and no SQL write (test_gcp_cloud_sql_grants holds the grants).
+FIRST = F.FIRST
+SECOND = F.second_line("demo_dev")
+HELD = {FIRST: F.first("demo_dev", [(F.SU, F.ALL), (USER, F.CT)]),
+        SECOND: F.second(F.SCHEMA_MADE + [(USER, ("CREATE",))])}
 
 
 class FakeContext(common.Context):
@@ -89,7 +96,7 @@ class FakeContext(common.Context):
         return self.write_answers.pop(0) if len(self.write_answers) > 1 else self.write_answers[0]
 
     def read(self, argv, timeout=None):
-        assert common.read_refusal(argv) is None, argv
+        assert common.read_refusal(argv, PLUGIN) is None, argv
         line = " ".join(argv)
         self.log.append(line)
         if argv[0] == "sleep":
@@ -106,6 +113,7 @@ def run(answers=None, writes=(), **over):
     args = {k: v for k, v in args.items() if v is not None}
     base = {DESCRIBE: instance(), OPERATIONS: OK, POLICY: [policy(), policy(*BOTH)],
             USERS: [users(), users(USER)]}
+    base.update(HELD)
     base.update(answers or {})
     ctx = FakeContext(args, base, writes)
     return skill.run(dict(args), ctx), ctx
@@ -121,13 +129,15 @@ class TestGoldenCommands(unittest.TestCase):
         self.assertEqual(r.status, "updated")
         self.assertEqual(ctx.writes, [GOLDEN_USER, GOLDEN_CLIENT, GOLDEN_INSTANCE_USER])
         self.assertEqual(ctx.log, [DESCRIBE, OPERATIONS, POLICY, USERS, GOLDEN_USER, USERS,
-                                   GOLDEN_CLIENT, GOLDEN_INSTANCE_USER, POLICY])
+                                   FIRST, SECOND, GOLDEN_CLIENT, GOLDEN_INSTANCE_USER, POLICY])
         for line in ctx.writes:
             self.assertIsNone(common.write_refusal(SKILL, line.split(" "), root=ROOT))
             self.assertNotIn("password", line)
         self.assertEqual(r.block["outputs"], {
             "instanceState": "running", "user": True, "client": True, "instanceUser": True,
-            "granted": list(BOTH), "userCreated": True})
+            "granted": list(BOTH), "userCreated": True,
+            "grants": {"read": True, "why": None, "connect": True, "temporary": True,
+                       "create": True}})
         self.assertEqual(r.block["pending"], [])
 
     def test_no_e_mail_in_the_block(self):
@@ -282,6 +292,20 @@ class TestThePoll(unittest.TestCase):
         r, ctx = run({USERS: users(USER), POLICY: [policy(), policy(skill.CLIENT)]})
         self.assertEqual(r.status, "updated")
         self.assertEqual(r.block["pending"][0]["item"], "access")
+
+    def test_the_how_of_access_is_a_command_that_runs(self):
+        """Stage 6.2b: the how of the item `access` names every required argument,
+        `project` and `environment` included: followed with the account, it is valid."""
+        r, ctx = run({USERS: users(USER), POLICY: [policy(), policy(skill.CLIENT)]})
+        how = r.block["pending"][0]["how"]
+        self.assertEqual(how, "/%s:%s sharedProjectId=aleogr-shared-ab12 instance=aleogr-shared "
+                              "account=<e-mail> project=demo environment=dev mode=apply"
+                         % (PLUGIN, SKILL))
+        words = how.split()[1:]
+        given = dict(w.split("=", 1) for w in words)
+        given["account"] = ACCOUNT
+        self.assertEqual(given, ARGS)
+        self.assertEqual(skill._validate(given), [])
 
 
 if __name__ == "__main__":
