@@ -416,7 +416,9 @@ made). Two are also written for a model: `platform-plan-admin-missing` and
 `project-plan-database-grants-open`.
 
 **The scenarios of stage 6.2b** (the fence between the projects' databases; `passed 1350, failed 0,
-not converted 8`: the eight of before; 59 new). The administrator's `admin-setup-part-user-*` (8:
+not converted 8`: the eight of before; 59 new; `passed 1352` with the two of the fixes of its review,
+`project-apply-database-admin-not-made-stopped`, where the instance is never started, and
+`go-setup-db-changed-test-earlier`). The administrator's `admin-setup-part-user-*` (8:
 ready, with no write; the user made; the Data API and the user made; the account missing, a role
 missing and needs attention, each `blocked` with no write; the instance stopped, `pending`; the
 SQL read still refused, which stays `ready, its database user not read`). The read's
@@ -628,7 +630,7 @@ something never deleted in `test_gcp_cloud_sql_grants.py`, over the answers of
 `sql_fixtures.py`; the four states of the check's files in `test_go_setup.py` and
 `test_go_setup_remove.py`; the row's states, the order of the run and its carry in
 `test_project_plan.py` and `test_project_apply.py`), 2952 tests at the end of the build of stage
-6.2b:
+6.2b, 2959 with the fixes of its review:
 
 ```
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .claude-plugin/tests/unit
