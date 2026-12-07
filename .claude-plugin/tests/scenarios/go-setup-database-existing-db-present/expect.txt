@@ -1,9 +1,14 @@
-# db.go is there: never overwritten. db_test.go is missing: written. main.go is the plain
+# db.go is there: never overwritten. db_test.go is missing: since stage 6.2b it is not written
+# next to the owner's db.go (the db_test.go of today calls what only the db.go of today has, and
+# would not compile with it), and the line of the changed db.go says so. main.go is the plain
 # template: replaced by the variant with the route.
 FILE web/db.go kept: the owner's own check\.
 FILE_NOT web/db.go cloudsqlconn
-FILE web/db_test.go ^func TestDBNotConfigured\(
+NO_FILE web/db_test.go
 FILE web/main.go ^	mux\.HandleFunc\("GET /db", dbCheck\)$
+OUTPUT ^The database check: web/db\.go is already there, and web/db_test\.go is not written; the route GET /db was added to web/main\.go;
+OUTPUT ^web/db\.go was changed by hand and is left as it is: its check may not say whether tables can be created\.$
+OUTPUT "database": "present"
 OUTPUT "route": "added"
 OUTPUT "status": "created"
 # The owner's db.go imports neither module: they are not needed, no go command runs (this is

@@ -668,18 +668,51 @@ class TestCheckStates(ApplyFolder):
         self.assertEqual(read("web/db.go"), mine)
 
     def test_changed_db_go_and_earlier_db_test_go(self):
+        """The db_test.go of today calls dbAnswer and createError, which only the db.go of
+        today has: next to a db.go changed by hand it is never written, and both files
+        are left as they are, with the line of the changed db.go."""
         mine = b"package main\n"
         self.module(mine, earlier("db_test.go.tmpl"))
         r = self.plan(DB)
-        self.assertEqual((r.status, r.block["outputs"]["database"]),
-                         ("would-create", "would-write"))
-        self.assertEqual(r.lines[2:], [
-            "The check of web/db_test.go is the one of an earlier version: it would be "
-            "replaced.", self.CHANGED])
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("unchanged", "present"))
+        self.assertEqual(r.lines[1:], [
+            "The database check: web/db.go and web/db_test.go are already there; web/main.go "
+            "already has the route GET /db; the modules are already required.", self.CHANGED])
         r, ctx = self.apply(apply_args(DB))
-        self.assertEqual(ctx.files, ["web/db_test.go"])
+        self.assertEqual((r.status, ctx.files, ctx.reads, ctx.writes),
+                         ("unchanged", [], [], []))
         self.assertEqual(r.lines[-1], self.CHANGED)
         self.assertEqual(read("web/db.go"), mine)
+        self.assertEqual(read("web/db_test.go"), earlier("db_test.go.tmpl"))
+
+    def test_changed_db_go_and_missing_db_test_go(self):
+        mine = b"package main\n"
+        self.module(mine, None)
+        r = self.plan(DB)
+        self.assertEqual((r.status, r.block["outputs"]["database"]), ("unchanged", "present"))
+        self.assertEqual(r.lines[1:], [
+            "The database check: web/db.go is already there, and web/db_test.go is not "
+            "written; web/main.go already has the route GET /db; the modules are already "
+            "required.", self.CHANGED])
+        r, ctx = self.apply(apply_args(DB))
+        self.assertEqual((r.status, ctx.files), ("unchanged", []))
+        self.assertFalse(os.path.exists("web/db_test.go"))
+        self.assertEqual(r.lines[-1], self.CHANGED)
+
+    def test_what_the_proposal_writes_of_the_check(self):
+        s = skill.Survey()
+        for db_go, db_test_go, want in (
+                ("missing", "missing", ["db.go", "db_test.go"]),
+                ("earlier", "missing", ["db.go", "db_test.go"]),
+                ("current", "earlier", ["db_test.go"]),
+                ("current", "changed", []),
+                ("missing", "changed", ["db.go"]),
+                ("changed", "missing", []),
+                ("changed", "earlier", []),
+                ("changed", "current", [])):
+            s.db_go, s.db_test_go = db_go, db_test_go
+            with self.subTest(db_go=db_go, db_test_go=db_test_go):
+                self.assertEqual(skill.check_to_write(s), want)
 
     def test_earlier_db_go_and_missing_db_test_go(self):
         self.module(earlier("db.go.tmpl"), None)

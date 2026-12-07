@@ -1,9 +1,12 @@
 # Stage 6.2b: the instance is stopped; the database, web's user, its grants, roles and settings
-# are missing, and so is web's check. One confirmed run, in this order: the instance started,
-# the wait, the administrator made ready (part=user), the database made and closed (the one
-# REVOKE), web's user, its two grants, its roles, its settings; then the check proposed.
+# are missing, and so is web's check. One confirmed run, in this order: the administrator read
+# before the start (part=user mode=plan: its account, role and impersonation), the instance
+# started, the wait, the administrator made ready (part=user), the database made and closed
+# (the one REVOKE), web's user, its two grants, its roles, its settings; then the check proposed.
+ORDER ^iam service-accounts describe aleogr-shared-sql-admin@ >> ^sql instances patch aleogr-shared
 ORDER ^sql instances patch aleogr-shared --project=aleogr-shared-ab12 --activation-policy=ALWAYS >> ^sleep 30$
-ORDER ^sleep 30$ >> ^iam service-accounts describe aleogr-shared-sql-admin@
+ORDER ^sleep 30$ >> ^sql instances execute-sql aleogr-shared
+COUNT 2 ^iam service-accounts describe aleogr-shared-sql-admin@
 ORDER ^iam service-accounts describe aleogr-shared-sql-admin@ >> ^sql databases create demo_dev
 ORDER ^sql databases create demo_dev >> --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$
 ORDER --sql=REVOKE ALL ON DATABASE "demo_dev" FROM PUBLIC$ >> ^sql users create demo-web@aleogr-dev-demo-ab12\.iam

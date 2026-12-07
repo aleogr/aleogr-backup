@@ -271,9 +271,14 @@ NOT_ALL_MADE = "The database of %s was not all made; nothing after it was made."
 NOTHING_FOR_DATABASE = "Nothing in Google Cloud was made for the database."
 # Stage 6.2b: the platform's database administrator, made ready (its Data API and its
 # database user) by gcp-cloud-sql_admin-setup part=user right after the wait; anything but
-# `ready` ends the run before the database, and nothing is made in the instance.
+# `ready` ends the run before the database, and nothing is made in the instance. With the
+# instance stopped, its pieces that only platform-apply makes (its account, its role and
+# the right to act as it) are read before the start (step 0d): the start is never made for
+# a run that the administrator would stop after the wait.
 ADMIN_NOT_READY = ("Run /aleogr:platform-plan: the platform's database administrator is not "
                    "ready.")
+# The states of gcp-cloud-sql_admin-setup that platform-plan shows and platform-apply fixes.
+ADMIN_NOT_MADE = ("missing", "incomplete", "needs attention")
 SHARED_AMBIGUOUS = ("More than one GCP project carries the labels of the shared platform: keep "
                     "one, then run /aleogr:project-plan again.")
 SHARED_NOT_READY = ("The shared platform was not found or is not ready: /aleogr:platform-plan "
@@ -327,6 +332,11 @@ DATABASE_HOW = ("the database of %s was not all made: run /aleogr:project-plan, 
 ADMIN_HOW = ("the platform's database administrator is not ready: run /aleogr:platform-plan, "
              "which shows what it lacks, and run /aleogr:project-apply confirm=yes once it "
              "is ready")
+# The administrator not found ready for another cause (the instance stopped under the run,
+# a read that failed, its database user not read yet): the next run's.
+ADMIN_AGAIN_HOW = ("the platform's database administrator was not found ready by this run: run "
+                   "/aleogr:project-plan, and run /aleogr:project-apply confirm=yes when it "
+                   "shows what is left")
 INSTANCE_STATE_HOW = ("the shared instance is %s: wait some minutes, run /aleogr:project-plan, "
                       "and run /aleogr:project-apply confirm=yes once that plan no longer says it "
                       "is %s")
@@ -3383,6 +3393,23 @@ class Apply(object):
         self.database_stop(r, sentence=NIGHT_STOP_NOT_CONFIRMED,
                            one=item("database", NIGHT_STOP_HOW), status="pending")
 
+    def database_0d(self):
+        """Stage 6.2b: the platform's database administrator, read right before the start
+        (gcp-cloud-sql_admin-setup part=user mode=plan: it writes nothing, and its account,
+        role and impersonation are readable while the instance is stopped). `blocked` (what
+        only platform-apply makes is missing or needs attention) ends the run `pending`
+        before the start, as step u would after the wait. Anything else goes on: the Data
+        API and the database user are step u's, with the instance running."""
+        r = self.call(DB, "gcp-cloud-sql_admin-setup",
+                      {"sharedProjectId": self.shared_project_id,
+                       "instance": self.source.reads.values["instance"], "part": "user",
+                       "mode": "plan"}, read_only=True,
+                      what="the platform's database administrator")
+        if _status(r) != "blocked":
+            return
+        self.database_stop(r, sentences=[ADMIN_NOT_READY] + _answer(r),
+                           one=item("database", ADMIN_HOW), status="pending")
+
     def database_a(self):
         """The start (only with confirm=yes given, step 3)."""
         if not self.confirm:  # never reached: substep_12a stops first
@@ -3458,7 +3485,11 @@ class Apply(object):
         """Stage 6.2b: the platform's database administrator, before anything is made in
         the instance (gcp-cloud-sql_admin-setup part=user: its Data API and its database
         user, never its account or its bindings). Only `ready` goes on; anything else
-        ends the run `pending` before the database, with the skill's own lines."""
+        ends the run `pending` before the database, with the skill's own lines: with
+        ADMIN_NOT_READY and ADMIN_HOW when what platform-apply makes is not as it must
+        be (`blocked`, or a state of ADMIN_NOT_MADE); otherwise (the instance stopped
+        under the run, a read that failed, its database user not read yet) with the
+        item `database` and the next run's how (ADMIN_AGAIN_HOW)."""
         r = self.call(DB, "gcp-cloud-sql_admin-setup",
                       {"sharedProjectId": self.shared_project_id,
                        "instance": self.source.reads.values["instance"], "part": "user",
@@ -3468,8 +3499,11 @@ class Apply(object):
             if _status(r) == "updated":
                 self.mark_changed(cloud=True)
             return
-        self.database_stop(r, sentences=[ADMIN_NOT_READY] + _answer(r),
-                           one=item("database", ADMIN_HOW), status="pending")
+        if _status(r) == "blocked" or _out(r).get("state") in ADMIN_NOT_MADE:
+            self.database_stop(r, sentences=[ADMIN_NOT_READY] + _answer(r),
+                               one=item("database", ADMIN_HOW), status="pending")
+        self.database_stop(r, sentences=_answer(r), one=item("database", ADMIN_AGAIN_HOW),
+                           status="pending")
 
     def database_c(self):
         d = self.decl()
@@ -5009,10 +5043,10 @@ def undeclared_close_args(d, environment, project_id, names):
 # `create`, by the plan's outputs.database.start).
 DATABASE_ACTIONS = ("create", "close", "grant", "update")
 # "u" (stage 6.2b): the platform's database administrator, after the wait and before
-# anything is made in the instance.
+# anything is made in the instance; "0d", its read before the start, after the night stop.
 DATABASE_STEPS = {
     "settings": ("0b", "e"),
-    "start": ("0a", "0b", "0c", "a", "b", "u", "c", "d", "e"),
+    "start": ("0a", "0b", "0c", "0d", "a", "b", "u", "c", "d", "e"),
     "running": ("0a", "0b", "u", "c", "d", "e"),
     "starting": ("0a", "0b", "b", "u", "c", "d", "e"),
     "other": (),

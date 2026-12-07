@@ -87,10 +87,14 @@ LACKS_SCHEMA = "CREATE on the schema public"
 GRANTS_DB_OTHER = "On the database %s, %s holds %s, which this tooling does not give."
 GRANTS_SCHEMA_OTHER = ("On the schema public of %s, %s holds %s, which this tooling does "
                        "not give.")
+# Stage 6.2b: the grantee of these two is a user of a component (of `accounts`, or
+# `leaving`): the line names the component (USER_OF), never its database user.
 GRANTS_DB_PASS_ON = ("On the database %s, %s may pass on %s, which this tooling does not "
                      "give.")
 GRANTS_SCHEMA_PASS_ON = ("On the schema public of %s, %s may pass on %s, which this tooling "
                          "does not give.")
+USER_OF = "the user of %s"
+USER_OF_ACCOUNT = "the user of account %d"
 GRANTS_LEAVING = ("%s is not declared with the database and its user still holds grants on "
                   "%s: they are taken back when it is removed.")
 GRANTS_DB_OWNER = "The database %s is owned by %s, not by " + DB_OWNER + "."
@@ -260,6 +264,21 @@ def _leaving_component(grantee, project, project_id, names):
     return component if common.component_name_ok(component) else None
 
 
+def _user_shown(grantee, project, names, component=None):
+    """How a line of what a component's user may pass on names it: by its component
+    (USER_OF), `component` when it is `leaving`; a user of `accounts` whose name is not
+    `<project>-<component>@…` by its account's number, as GRANTS_LACKS does."""
+    if component is None:
+        m = _USER.fullmatch(grantee)
+        if m is not None and m.group(1).startswith(project + "-"):
+            name = m.group(1)[len(project) + 1:]
+            if common.component_name_ok(name):
+                component = name
+    if component is not None:
+        return USER_OF % component
+    return USER_OF_ACCOUNT % (names.index(grantee) + 1)
+
+
 def judge(database, accounts, database_rows, schema_rows, project_id=None):
     """(grants, per account, lines) of the two reads' rows, by the table of the plan.
 
@@ -325,8 +344,9 @@ def judge(database, accounts, database_rows, schema_rows, project_id=None):
         if extra:
             others.append(GRANTS_DB_OTHER % (database, _shown(grantee), _privileges(extra)))
         if (component is not None or grantee in names) and passes[grantee]:
-            others.append(GRANTS_DB_PASS_ON % (database, _shown(grantee),
-                                               _privileges(passes[grantee])))
+            others.append(GRANTS_DB_PASS_ON % (
+                database, _user_shown(grantee, project, names, component),
+                _privileges(passes[grantee])))
 
     # Its schema `public`.
     schema_held, schema_passes, schema_order = _by_grantee(schema_rows)
@@ -349,8 +369,9 @@ def judge(database, accounts, database_rows, schema_rows, project_id=None):
             others.append(GRANTS_SCHEMA_OTHER % (database, _shown(grantee),
                                                  _privileges(extra)))
         if (component is not None or grantee in names) and schema_passes[grantee]:
-            others.append(GRANTS_SCHEMA_PASS_ON % (database, _shown(grantee),
-                                                   _privileges(schema_passes[grantee])))
+            others.append(GRANTS_SCHEMA_PASS_ON % (
+                database, _user_shown(grantee, project, names, component),
+                _privileges(schema_passes[grantee])))
 
     # The accounts.
     per_account = []

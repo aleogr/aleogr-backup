@@ -1,0 +1,32 @@
+# Stage 6.2b, the review's cost finding: the instance is stopped and the database is missing (and
+# so web's user, roles and settings); the administrator of the platform is not made (its account
+# is not found). Its account, role and impersonation are read while the instance is stopped,
+# right after the night stop and before the start (gcp-cloud-sql_admin-setup part=user
+# mode=plan): the run ends pending, item database, with the line that names platform-plan, and
+# the instance is never started. Nothing of the database is made and no SQL is run.
+ORDER ^scheduler jobs describe aleogr-shared-stop-weekend >> ^iam service-accounts describe aleogr-shared-sql-admin@
+AT_MOST 1 ^iam service-accounts describe aleogr-shared-sql-admin@
+NOT_CALLED ^sql instances patch|activation-policy|^sleep
+NOT_CALLED ^sql databases (create|list)|^sql users (create|list)|execute-sql|--sql=|^run services update
+NOT_CALLED ^projects add-iam-policy-binding|^iam service-accounts (create|add-iam-policy-binding)|instances patch
+NOT_CALLED ^gh pr create|^git (add|commit)
+OUTPUT_NOT gcp-cloud-sql_instance-start|This run started the shared database instance
+OUTPUT ^gcp-cloud-sql_admin-setup: blocked$
+OUTPUT ^Run /aleogr:platform-plan: the platform's database administrator is not ready\.$
+OUTPUT ^The platform's database administrator does not exist\.$
+OUTPUT ^The database of web was not all made; nothing after it was made\.$
+OUTPUT "status": "pending"
+OUTPUT "item": "database", "reason": "manual", "how": "the platform's database administrator is not ready: run /aleogr:platform-plan, which shows what it lacks, and run /aleogr:project-apply confirm=yes once it is ready"
+OUTPUT "cost": \{ "fixed": false, "notes": "no cost" \}
+OUTPUT_NOT ^gcp-cloud-sql_database-create:|NOT_FOUND|Unknown service account
+# Every database scenario of the run: the instance is never stopped, created or deleted; no
+# password; the nested blocks are input only; no e-mail, account or user, nor the shared project
+# id, in the result block; none of Google's words in the answer.
+NOT_CALLED activation-policy=NEVER|^sql instances (restart|create|delete)|--password|set-password
+NOT_CALLED ^sql users delete|remove-iam-policy-binding
+OUTPUT_NOT "action": "(project-plan|database-describe|database-create|access-grant|admin-setup|instance-start|instance-switch-setup|deploy-setup|go-setup|setup|pull-request-open)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|other-web@|sql-admin|\.iam"|example\.com
+OUTPUT_NOT ERROR:|Failed to impersonate|PERMISSION_DENIED|owner@example\.com|pq:
+# The answer: no line while a wait runs, no opening summary, no note of its own under the table.
+OUTPUT_NOT [Ww]ait(ing)? (is )?running|in the background|try again when|follows when it completes|stopped with status|The last plan (finds|was made)|[Tt]he run (changed|stops|stopped)|[Tt]his run stopped (before|at|there)

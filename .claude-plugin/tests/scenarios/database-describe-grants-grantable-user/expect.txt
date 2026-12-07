@@ -4,9 +4,11 @@ CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --d
 CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=demo_dev --impersonate-service-account=aleogr-shared-sql-admin@aleogr-shared-ab12\.iam\.gserviceaccount\.com --format=json --sql=SELECT n\.nspname AS schema, .* a\.is_grantable AS grantable
 COUNT 2 ^sql instances execute-sql
 OUTPUT "grants": \{ ?"read": true, "why": null, "open": false, "others": 1, "leaving": \[\] ?\}
-OUTPUT On the database demo_dev, demo-web@aleogr-dev-demo-ab12\.iam may pass on CONNECT, which this tooling does not give\.
+OUTPUT ^On the database demo_dev, the user of web may pass on CONNECT, which this tooling does not give\.$
 OUTPUT "account": 1, .*"grants": \{ ?"connect": true, "temporary": true, "create": true ?\}
-OUTPUT_NOT demo-web@aleogr-dev-demo-ab12\.iam may pass on CONNECT, TEMPORARY
+OUTPUT_NOT the user of web may pass on CONNECT, TEMPORARY
+# The line names the component, never its database user.
+OUTPUT_NOT may pass on .*@|@.* may pass on
 OUTPUT_NOT On the schema public of demo_dev, .* may pass on
 OUTPUT_NOT The grants of the database demo_dev are as this tooling makes them\.
 OUTPUT_NOT is not declared with the database

@@ -462,6 +462,25 @@ def _dockerfile_clause(path, dockerfile, would):
     return "%s/Dockerfile is not written" % path
 
 
+def check_to_write(s):
+    """The check's files that the proposal writes, of db.go and db_test.go, in that order:
+    each one `missing` or `earlier`, and none when db.go was changed by hand: the
+    db_test.go of today calls what only the db.go of today has (dbAnswer, createError),
+    so it is never written next to somebody's db.go, which is left with it as they are."""
+    if s.db_go == "changed":
+        return []
+    return [n for n, v in (("db.go", s.db_go), ("db_test.go", s.db_test_go))
+            if v in TO_WRITE]
+
+
+def _check_there(path, s):
+    """The clause of the check's files that are not written: both there, or, next to a
+    db.go changed by hand, a db_test.go that is missing and is not written."""
+    if s.db_test_go == "missing":
+        return "%s/db.go is already there, and %s/db_test.go is not written" % (path, path)
+    return "%s/db.go and %s/db_test.go are already there" % (path, path)
+
+
 def _first_in(path, s, state):
     """<path>/db.go when db.go is in `state`, else <path>/db_test.go when it is, else
     None: the one file the line of that state names."""
@@ -519,8 +538,7 @@ def plan(args, ctx, s):
         clauses.append(_dockerfile_clause(path, dockerfile, True))
     check = (None, None, None)
     if database:
-        missing = [n for n, v in (("db.go", s.db_go), ("db_test.go", s.db_test_go))
-                   if v in TO_WRITE]
+        missing = check_to_write(s)
         db = "would-write" if missing else "present"
         route = {"plain": "would-add", "present": "present", "manual": "manual"}[s.route]
         modules = {"to-add": "would-add", "present": "present",
@@ -534,7 +552,7 @@ def plan(args, ctx, s):
         if check[0] == "would-write":
             parts.append(" and ".join("%s/%s" % (path, n) for n in missing) + " would be written")
         else:
-            parts.append("%s/db.go and %s/db_test.go are already there" % (path, path))
+            parts.append(_check_there(path, s))
         if check[1] == "would-add":
             parts.append("the route GET /db would be added to %s/main.go" % path)
         elif check[1] == "present":
@@ -553,7 +571,7 @@ def plan(args, ctx, s):
                          "import them")
         lines.append("The database check: " + "; ".join(parts) + ".")
         earlier = _first_in(path, s, "earlier")
-        if earlier:
+        if earlier and s.db_go != "changed":
             lines.append(EARLIER_LINE % earlier)
         lines += _changed_lines(path, s)
     status = "would-create" if changes else "unchanged"
@@ -659,7 +677,7 @@ class Apply(object):
         self.db = self.route = self.modules = None
         self.modules_removed = False
         if self.database and not self.new:
-            if s.db_go not in TO_WRITE and s.db_test_go not in TO_WRITE:
+            if not check_to_write(s):
                 self.db = "present"
             self.route = {"present": "present", "manual": "manual"}.get(s.route)
             self.modules = {"present": "present", "not-needed": "not-needed"}.get(s.modules)
@@ -744,7 +762,7 @@ class Apply(object):
         if written:
             parts.append(_were(written))
         else:
-            parts.append("%s/db.go and %s/db_test.go are already there" % (path, path))
+            parts.append(_check_there(path, self.s))
         if self.route == "added":
             parts.append("the route GET /db was added to %s/main.go" % path)
         elif self.route == "present":
@@ -793,8 +811,9 @@ class Apply(object):
     def step5(self):
         """The writes of step 5: the check's files in a module that already existed."""
         s = self.s
-        for name, state in (("db_test.go", s.db_test_go), ("db.go", s.db_go)):
-            if state not in TO_WRITE:
+        writes = check_to_write(s)
+        for name in ("db_test.go", "db.go"):
+            if name not in writes:
                 continue
             self.write_check(name, name + ".tmpl", ())
             self.db = "written"
@@ -904,8 +923,7 @@ def has_work(args, s):
     if args.get("dockerfile") == "yes" and s.dockerfile == "missing":
         return True
     return args.get("database") == "yes" and (
-        s.db_go in TO_WRITE or s.db_test_go in TO_WRITE or s.route == "plain"
-        or s.modules == "to-add")
+        bool(check_to_write(s)) or s.route == "plain" or s.modules == "to-add")
 
 
 def apply(args, ctx, s):

@@ -293,6 +293,20 @@ class TestThePoll(unittest.TestCase):
         self.assertEqual(r.status, "updated")
         self.assertEqual(r.block["pending"][0]["item"], "access")
 
+    def test_the_how_of_access_is_a_command_that_runs(self):
+        """Stage 6.2b: the how of the item `access` names every required argument,
+        `project` and `environment` included: followed with the account, it is valid."""
+        r, ctx = run({USERS: users(USER), POLICY: [policy(), policy(skill.CLIENT)]})
+        how = r.block["pending"][0]["how"]
+        self.assertEqual(how, "/%s:%s sharedProjectId=aleogr-shared-ab12 instance=aleogr-shared "
+                              "account=<e-mail> project=demo environment=dev mode=apply"
+                         % (PLUGIN, SKILL))
+        words = how.split()[1:]
+        given = dict(w.split("=", 1) for w in words)
+        given["account"] = ACCOUNT
+        self.assertEqual(given, ARGS)
+        self.assertEqual(skill._validate(given), [])
+
 
 if __name__ == "__main__":
     unittest.main()

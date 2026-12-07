@@ -8,7 +8,8 @@ COUNT 2 ^sql instances execute-sql
 OUTPUT "item": "database", "state": "needs attention", "action": "fix by hand" \},\s*$
 OUTPUT \| database \| needs attention \| fix by hand \|
 OUTPUT ^The database demo_dev needs attention:$
-OUTPUT ^On the database demo_dev, demo-web@aleogr-dev-demo-ab12\.iam may pass on CONNECT, which this tooling does not give\.$
+OUTPUT ^On the database demo_dev, the user of web may pass on CONNECT, which this tooling does not give\.$
+OUTPUT_NOT may pass on .*@|@.* may pass on
 OUTPUT ^1 item has an action other than none: it is the owner's to do \(database\), not project-apply's\.$
 OUTPUT "status": "pending"
 OUTPUT "item": "database", "reason": "manual", "how": "look at the grants of the database demo_dev that the plan names: this tooling does not give them and never changes them; then run /aleogr:project-plan again"

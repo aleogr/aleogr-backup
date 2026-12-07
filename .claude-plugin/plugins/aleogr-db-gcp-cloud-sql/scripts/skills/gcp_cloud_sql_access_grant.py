@@ -335,8 +335,9 @@ def run(args, ctx):
     user = user_name(account)
     resources = [{"type": "instance", "id": "%s/%s" % (shared, instance), "name": instance,
                   "labels": {}}]
-    access_how = ("/%s:%s sharedProjectId=%s instance=%s account=<e-mail> mode=apply"
-                  % (PLUGIN, SKILL, shared, instance))
+    access_how = ("/%s:%s sharedProjectId=%s instance=%s account=<e-mail> project=%s "
+                  "environment=%s mode=apply"
+                  % (PLUGIN, SKILL, shared, instance, args["project"], args["environment"]))
 
     def access_item(reason):
         return {"item": "access", "reason": reason, "how": access_how}

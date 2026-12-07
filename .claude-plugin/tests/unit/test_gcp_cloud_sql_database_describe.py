@@ -590,26 +590,39 @@ class TestGrantableAndLeaving(unittest.TestCase):
                                   "leaving": []})
         self.assertEqual(per_account, [GRANTED, GRANTED])
         self.assertEqual(lines, [
-            "On the database demo_dev, %s may pass on CONNECT, TEMPORARY, which this tooling "
-            "does not give." % WEB_USER,
-            "On the schema public of demo_dev, %s may pass on CREATE, which this tooling "
-            "does not give." % WEB_USER])
+            "On the database demo_dev, the user of web may pass on CONNECT, TEMPORARY, which "
+            "this tooling does not give.",
+            "On the schema public of demo_dev, the user of web may pass on CREATE, which this "
+            "tooling does not give."])
+        self.assertNotIn("@", "\n".join(lines))
+
+    def test_the_lines_of_passing_on_name_a_component_never_a_user(self):
+        """Stage 6.2b: a line may name a database and a component, never an account or a
+        database user: a user of `accounts` by its component, or by its account's number
+        when its name is not `<project>-<component>@…`."""
+        other = "x-web@aleogr-dev-demo-ab12.iam.gserviceaccount.com"
+        other_user = "x-web@aleogr-dev-demo-ab12.iam"
+        grants, _, lines = demo([(SU, ALL), (other_user, CT)], [], accounts=(WEB, other),
+                                passing=(other_user,))
+        self.assertIn("On the database demo_dev, the user of account 2 may pass on CONNECT, "
+                      "TEMPORARY, which this tooling does not give.", lines)
+        self.assertNotIn("@", "\n".join(lines))
 
     def test_the_schemas_twin(self):
         rows = schema_rows(MADE_SCHEMA[:4]) + schema_rows([(WEB_USER, ("CREATE",))],
                                                            grantable="true")
         grants, _, lines = skill.judge(DEMO, [WEB, API], db_rows(MADE_DB, database=DEMO), rows)
         self.assertEqual(grants["others"], 1)
-        self.assertEqual(lines, ["On the schema public of demo_dev, %s may pass on CREATE, "
-                                 "which this tooling does not give." % WEB_USER])
+        self.assertEqual(lines, ["On the schema public of demo_dev, the user of web may pass "
+                                 "on CREATE, which this tooling does not give."])
 
     def test_any_value_but_false_may_pass_on(self):
         rows = db_rows(MADE_DB, database=DEMO)
         rows[-1]["grantable"] = "t"  # WEB_USER's TEMPORARY
         grants, _, lines = skill.judge(DEMO, [WEB, API], rows, schema_rows(MADE_SCHEMA))
         self.assertEqual(grants["others"], 1)
-        self.assertEqual(lines, ["On the database demo_dev, %s may pass on TEMPORARY, which "
-                                 "this tooling does not give." % WEB_USER])
+        self.assertEqual(lines, ["On the database demo_dev, the user of web may pass on "
+                                 "TEMPORARY, which this tooling does not give."])
 
     def test_grantable_is_not_judged_for_any_other_grantee(self):
         stranger = "other-web@aleogr-dev-other-cd34.iam"
@@ -652,8 +665,8 @@ class TestGrantableAndLeaving(unittest.TestCase):
         grants, _, lines = demo(MADE_DB + [(OLD_USER, CT)], MADE_SCHEMA, passing=(OLD_USER,))
         self.assertEqual((grants["others"], grants["leaving"]), (1, ["old"]))
         self.assertEqual(lines, [
-            "On the database demo_dev, %s may pass on CONNECT, TEMPORARY, which this tooling "
-            "does not give." % OLD_USER,
+            "On the database demo_dev, the user of old may pass on CONNECT, TEMPORARY, which "
+            "this tooling does not give.",
             "old is not declared with the database and its user still holds grants on "
             "demo_dev: they are taken back when it is removed."])
 
