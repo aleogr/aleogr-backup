@@ -1,0 +1,24 @@
+CALLED ^sql instances execute-sql aleogr-shared --project=aleogr-shared-ab12 --database=postgres
+COUNT 1 ^sql instances execute-sql
+# Stage 6.2b: the instance runs and the first read of the grants answers with no JSON: the
+# row is grants not read, with no action; the plan is pending, its item names the plan
+# again, and no word of Google's answer reaches it.
+OUTPUT "item": "database", "state": "grants not read", "action": "none" \},\s*$
+OUTPUT \| database \| grants not read \| none \|
+OUTPUT ^The grants of the database demo_dev were not read: run /aleogr:project-plan again\.$
+OUTPUT ^Nothing else is to be made: the grants of the database are judged once they are read\.$
+OUTPUT "status": "pending"
+OUTPUT "item": "database", "reason": "manual", "how": "the grants of the database demo_dev were not read: run /aleogr:project-plan again"
+OUTPUT "databaseGrants": \{ "read": false, "why": "[a-z ]+", "open": null, "cannot": null, "others": null \},$
+OUTPUT_NOT Run /aleogr:platform-plan|nothing to do|ERROR|deadlock|Internal
+# Every database scenario of the plan: the instance is never started or changed, nothing is
+# created, the nested blocks are input only, and no e-mail of a component nor the shared
+# project id reaches the result block; no SQL but the first read.
+NOT_CALLED instances patch
+NOT_CALLED ^sql (instances (patch|restart|create|delete)|databases create|users create)
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
+NOT_CALLED ^go
+NOT_CALLED --sql=(GRANT|REVOKE)|--sql=.*;
+OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|database-describe|variables-set|setup|ci-setup)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|other-web@|\.iam"

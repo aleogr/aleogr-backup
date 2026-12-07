@@ -1,0 +1,27 @@
+# Stage 6.2b: api no longer declares the database (merged); web still uses it, as declared.
+# api's user holds its grants on the database and on the schema public. The owner typed
+# confirmRemove=api: api loses its roles, then its grants (the two REVOKE, the database's
+# first), then its database user; the database and web's grants stay. Nothing new is called
+# by project-apply: gcp-cloud-sql_access-remove part=users takes the grants back itself.
+CALLED ^projects remove-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:demo-api@aleogr-dev-demo-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.client --condition=None --format=none$
+ORDER ^projects remove-iam-policy-binding >> --sql=REVOKE ALL ON DATABASE
+ORDER --database=postgres .*--sql=REVOKE ALL ON DATABASE "demo_dev" FROM "demo-api@aleogr-dev-demo-ab12\.iam"$ >> --database=demo_dev .*--sql=REVOKE ALL ON SCHEMA public FROM "demo-api@aleogr-dev-demo-ab12\.iam"$
+ORDER --sql=REVOKE ALL ON SCHEMA public >> ^sql users delete demo-api@aleogr-dev-demo-ab12\.iam --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+COUNT 2 ^projects remove-iam-policy-binding
+AT_MOST 2 ^projects remove-iam-policy-binding
+AT_MOST 2 --sql=REVOKE
+COUNT 1 ^sql users delete
+AT_MOST 1 ^sql users delete
+NOT_CALLED --sql=GRANT|--sql=.*demo-web|--sql=.*FROM PUBLIC|(remove-iam-policy-binding|users delete) .*(demo-web|other-web|postgres)
+NOT_CALLED ^sql databases (delete|create)|^sql export|^run services (delete|update)|^iam service-accounts delete|^artifacts packages delete
+NOT_CALLED ^sql instances patch|^scheduler|^sleep|add-iam-policy-binding|set-iam-policy
+NOT_CALLED --sql=@|--sql=.*;|--sql=.*--sql=|--user=|--sql=.*(DROP|ALTER|SET ROLE|WITH GRANT OPTION|TO PUBLIC|GRANT ALL)
+OUTPUT ^gcp-cloud-sql_access-remove: removed$
+OUTPUT ^The database access of api was removed: its roles and its database user\.$
+OUTPUT \| database \| as declared \| none \|
+OUTPUT ^nothing to do$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT gcp-cloud-sql_database-remove|gcp_deploy-remove|images-remove|This run started|Removed the database
+RESULT_NOT aleogr-shared-ab12|demo-api@|demo-web@|other-web@|sql-admin|\.iam"|@example\.com
+OUTPUT_NOT ERROR:|Failed to impersonate|PERMISSION_DENIED|pq:

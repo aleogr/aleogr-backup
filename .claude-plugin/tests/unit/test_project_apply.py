@@ -219,6 +219,7 @@ START_PLAN = dict(rows=rows(database=("missing: roles, settings", "create")),
 SHARED_OK = res(exists=True, projectId=SHARED, enabledServices=["sqladmin.googleapis.com"])
 READY = res(read=True)
 NOT_READ = res(read=False)
+ADMIN_READY = res(state="ready")  # gcp-cloud-sql_admin-setup part=user (stage 6.2b)
 
 
 def start_answers(**over):
@@ -226,6 +227,7 @@ def start_answers(**over):
          "gcp-cloud-sql_instance-switch-setup": res(ready=True),
          "gcp-cloud-sql_instance-start": res("updated", state="starting"),
          "gcp-cloud-sql_database-describe": READY,
+         "gcp-cloud-sql_admin-setup": ADMIN_READY,
          "gcp-cloud-sql_database-create": res("created"),
          "gcp-cloud-sql_access-grant": res("updated"),
          "gcp_deploy-setup": res("updated")}
@@ -3785,6 +3787,153 @@ class TestSettingsFile(unittest.TestCase):
                      ".claude/settings.json.bak"):
             with self.assertRaises(common.WriteRefused):
                 common.write_file("project-apply", path, "{}")
+
+
+
+class TestGrantsOfTheDatabase(unittest.TestCase):
+    """Stage 6.2b: the row `database` closed and granted, the administrator made ready
+    after the wait, and the run held where it must be."""
+
+    DB_STEPS = ["gcp_environment-describe", "gcp-cloud-sql_admin-setup",
+                "gcp-cloud-sql_database-create", "gcp-cloud-sql_access-grant",
+                "gcp_deploy-setup"]
+
+    def db_names(self, h):
+        return [n for n in names(h) if n.startswith(("gcp-cloud-sql", "gcp_environment",
+                                                     "gcp_deploy-setup"))]
+
+    def test_close_and_grant_run_the_steps_in_order_with_the_instance_running(self):
+        for row in (("open to other projects", "close"),
+                    ("web cannot use the database", "grant")):
+            with self.subTest(row=row):
+                h = Harness([FakePlan(rows=rows(database=row)), FakePlan()], start_answers(
+                    **{"gcp-cloud-sql_database-create": res("updated")})).run()
+                self.assertEqual(self.db_names(h), self.DB_STEPS)
+                self.assertEqual(h.called("gcp-cloud-sql_instance-start"), [])
+                self.assertEqual(h.called("gcp-cloud-sql_instance-switch-setup"), [])
+                admin = h.called("gcp-cloud-sql_admin-setup")[0]
+                self.assertEqual(admin[1], {"sharedProjectId": SHARED,
+                                            "instance": "aleogr-shared", "part": "user",
+                                            "mode": "apply"})
+                self.assertFalse(admin[2])
+                grant = h.called("gcp-cloud-sql_access-grant")[0][1]
+                self.assertEqual((grant["project"], grant["environment"]), ("demo", "dev"))
+                self.assertIn("gcp-cloud-sql_database-create: updated", h.lines)
+                self.assertEqual(h.block["status"], "updated")
+
+    def test_the_administrator_comes_after_the_wait_and_before_the_database(self):
+        h = Harness([FakePlan(**START_PLAN), FakePlan()], start_answers()).run()
+        order = names(h)
+        self.assertEqual(order[order.index("gcp-cloud-sql_instance-start"):][:5],
+                         ["gcp-cloud-sql_instance-start", "gcp-cloud-sql_database-describe",
+                          "gcp-cloud-sql_admin-setup", "gcp-cloud-sql_database-create",
+                          "gcp-cloud-sql_access-grant"])
+
+    def test_the_settings_alone_never_call_the_administrator(self):
+        plan = FakePlan(rows=rows(database=("differs: settings", "update")))
+        h = Harness([plan, FakePlan()], start_answers()).run()
+        self.assertEqual(h.called("gcp-cloud-sql_admin-setup"), [])
+
+    def test_an_administrator_not_ready_ends_the_run_before_the_database(self):
+        endings = (
+            res("blocked", answer=["The platform's database administrator is not ready: run "
+                                   "/aleogr:platform-plan."], state="missing"),
+            res("pending", answer=["The shared instance is stopped."], state="ready, its "
+                "database user not read"),
+            res("updated", answer=["Made the administrator's database user, a member of "
+                                   "cloudsqlsuperuser."], state="ready, its database user "
+                "not read"),
+            res("failed", answer=["The instance could not be read."], state=None),
+            res("unchanged", state="needs attention"))
+        for ending in endings:
+            for plan in (FakePlan(rows=rows(database=("open to other projects", "close"))),
+                         FakePlan(**START_PLAN)):
+                with self.subTest(ending=ending["status"], plan=plan.items[12]):
+                    h = Harness([plan, FakePlan()], start_answers(
+                        **{"gcp-cloud-sql_admin-setup": ending})).run()
+                    for later in ("gcp-cloud-sql_database-create",
+                                  "gcp-cloud-sql_access-grant", "gcp_deploy-setup"):
+                        self.assertEqual(h.called(later), [])
+                    self.assertIn(skill.ADMIN_NOT_READY, h.lines)
+                    for line in ending["answer"]:
+                        self.assertIn(line, h.lines)
+                    self.assertEqual(h.block["pending"][0],
+                                     skill.item("database", skill.ADMIN_HOW))
+                    started = plan.items[12][2] == "create"
+                    self.assertEqual(h.block["status"], "updated" if started
+                                     or ending["status"] == "updated" else "pending")
+
+    def test_the_administrator_made_ready_by_this_run_is_said_and_carried(self):
+        made = res("updated", answer=["Made the administrator's database user, a member of "
+                                      "cloudsqlsuperuser."], state="ready")
+        plan = FakePlan(rows=rows(database=("web cannot use the database", "grant")))
+        h = Harness([plan, FakePlan()], start_answers(
+            **{"gcp-cloud-sql_admin-setup": made})).run()
+        self.assertIn("gcp-cloud-sql_admin-setup: updated", h.lines)
+        self.assertTrue(skill.valid_line("gcp-cloud-sql_admin-setup: updated"))
+        carry = dict(skill.new_carry(), made=["gcp-cloud-sql_admin-setup: updated"],
+                     changed=True, cloudChanged=True)
+        self.assertEqual(skill._valid_carry(carry), carry)
+        self.assertEqual(len(h.called("gcp-cloud-sql_access-grant")), 1)
+
+    def test_the_admin_line_is_kept_by_the_next_command(self):
+        carry = skill.new_carry()
+        carry.update(made=["gcp-cloud-sql_admin-setup: updated"], changed=True,
+                     cloudChanged=True)
+        h = Harness([FakePlan()], {}, carry=carry).run()
+        self.assertEqual(h.lines[0], "gcp-cloud-sql_admin-setup: updated")
+
+    def test_a_database_still_open_or_a_grant_not_made_stops_before_the_settings(self):
+        held = res("pending", answer=["The platform's database administrator is not ready: "
+                                      "nothing was changed in the database demo_dev. Run "
+                                      "/aleogr:platform-plan."],
+                   pending=[skill.item("grants", "x")])
+        for skill_name in ("gcp-cloud-sql_database-create", "gcp-cloud-sql_access-grant"):
+            with self.subTest(skill=skill_name):
+                plan = FakePlan(rows=rows(database=("open to other projects", "close")))
+                answers = {"gcp-cloud-sql_database-create": res("unchanged"),
+                           skill_name: held}
+                h = Harness([plan, FakePlan()], start_answers(**answers)).run()
+                self.assertEqual(h.called("gcp_deploy-setup"), [])
+                self.assertEqual(h.block["status"], "pending")
+                if skill_name == "gcp-cloud-sql_database-create":
+                    self.assertEqual(h.called("gcp-cloud-sql_access-grant"), [])
+
+    def test_the_grants_not_read_with_nothing_else_change_nothing(self):
+        item = skill.item("database", PP.GRANTS_ADMIN_HOW % "demo_dev")
+        plan = FakePlan(rows=rows(database=(PP.GRANTS_NOT_READ, "none")), pending=[item])
+        h = Harness([plan], start_answers()).run()
+        self.assertEqual(h.calls, [])
+        self.assertEqual(h.block["status"], "pending")
+        self.assertEqual(h.block["pending"], [item])
+        # With something else to make, the run makes it; the database is not touched.
+        plan = FakePlan(rows=rows(database=(PP.GRANTS_NOT_READ, "none"),
+                                  ci_secrets=("missing: GCP_IMAGE_PATH", "set")),
+                        pending=[item])
+        h = Harness([plan, FakePlan()], {"github_variables-set": res("updated")}).run()
+        self.assertEqual(names(h), ["github_variables-set"])
+
+    def test_attention_alone_is_the_owners_and_changes_nothing(self):
+        item = skill.item("database", PP.GRANTS_ATTENTION_HOW % "demo_dev")
+        plan = FakePlan(rows=rows(database=(PP.ATTENTION, "fix by hand")), pending=[item])
+        h = Harness([plan], start_answers()).run()
+        self.assertEqual(h.calls, [])
+        self.assertEqual(h.block["status"], "pending")
+        self.assertEqual(h.block["pending"], [item])
+
+    def test_the_steps_of_each_row(self):
+        self.assertEqual(skill.DATABASE_ACTIONS, ("create", "close", "grant", "update"))
+        self.assertEqual(skill.DATABASE_STEPS["start"],
+                         ("0a", "0b", "0c", "a", "b", "u", "c", "d", "e"))
+        self.assertEqual(skill.DATABASE_STEPS["running"], ("0a", "0b", "u", "c", "d", "e"))
+        self.assertEqual(skill.DATABASE_STEPS["starting"],
+                         ("0a", "0b", "b", "u", "c", "d", "e"))
+        self.assertEqual(skill.DATABASE_STEPS["settings"], ("0b", "e"))
+        for steps in skill.DATABASE_STEPS.values():
+            if "u" in steps:
+                self.assertLess(steps.index("u"), steps.index("c"))
+                if "b" in steps:
+                    self.assertGreater(steps.index("u"), steps.index("b"))
 
 
 if __name__ == "__main__":

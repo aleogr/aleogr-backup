@@ -1,0 +1,22 @@
+# Stage 6.2b: the instance is stopped, the roles and the settings right: the row is judged as
+# today, as declared, with the line that the database and its grants were not read; the
+# grants are not looked at (no SQL) and the block says so with null.
+NOT_CALLED execute-sql
+OUTPUT "item": "database", "state": "as declared", "action": "none" \},\s*$
+OUTPUT \| database \| as declared \| none \|
+OUTPUT ^The database itself and its grants were not read: the shared instance is stopped\.$
+OUTPUT "databaseGrants": null,$
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+OUTPUT_NOT open to the other projects|cannot use the database|needs attention|grants not read
+# Every database scenario of the plan: the instance is never started or changed, nothing is
+# created, the nested blocks are input only, and no e-mail of a component nor the shared
+# project id reaches the result block; no SQL but the two reads.
+NOT_CALLED instances patch
+NOT_CALLED ^sql (instances (patch|restart|create|delete)|databases create|users create)
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))
+NOT_CALLED ^go
+NOT_CALLED --sql=(GRANT|REVOKE)|--sql=.*;
+OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|database-describe|variables-set|setup|ci-setup)"
+RESULT_NOT aleogr-shared-ab12
+RESULT_NOT demo-web@|demo-api@|other-web@|\.iam"

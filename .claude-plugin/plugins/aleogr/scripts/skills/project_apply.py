@@ -269,6 +269,11 @@ APIS_WAIT_NOT_RUN = ("The wait for the APIs enabled in this run could not be run
                      "them was made.")
 NOT_ALL_MADE = "The database of %s was not all made; nothing after it was made."
 NOTHING_FOR_DATABASE = "Nothing in Google Cloud was made for the database."
+# Stage 6.2b: the platform's database administrator, made ready (its Data API and its
+# database user) by gcp-cloud-sql_admin-setup part=user right after the wait; anything but
+# `ready` ends the run before the database, and nothing is made in the instance.
+ADMIN_NOT_READY = ("Run /aleogr:platform-plan: the platform's database administrator is not "
+                   "ready.")
 SHARED_AMBIGUOUS = ("More than one GCP project carries the labels of the shared platform: keep "
                     "one, then run /aleogr:project-plan again.")
 SHARED_NOT_READY = ("The shared platform was not found or is not ready: /aleogr:platform-plan "
@@ -319,6 +324,9 @@ SECRETS_HOW = ("the repository's CI secrets were not all set: run /aleogr:projec
                "/aleogr:project-apply confirm=yes when it shows what is left")
 DATABASE_HOW = ("the database of %s was not all made: run /aleogr:project-plan, and run "
                 "/aleogr:project-apply confirm=yes when it shows what is left")
+ADMIN_HOW = ("the platform's database administrator is not ready: run /aleogr:platform-plan, "
+             "which shows what it lacks, and run /aleogr:project-apply confirm=yes once it "
+             "is ready")
 INSTANCE_STATE_HOW = ("the shared instance is %s: wait some minutes, run /aleogr:project-plan, "
                       "and run /aleogr:project-apply confirm=yes once that plan no longer says it "
                       "is %s")
@@ -834,7 +842,8 @@ CALLED_SKILLS = (
     "gcp-artifact-registry_repository-create", "gcp-artifact-registry_cleanup-configure",
     "gcp-artifact-registry_access-grant", "gcp-cloud-sql_instance-switch-setup",
     "gcp-cloud-sql_instance-start", "gcp-cloud-sql_database-describe",
-    "gcp-cloud-sql_database-create", "gcp-cloud-sql_access-grant",
+    "gcp-cloud-sql_admin-setup", "gcp-cloud-sql_database-create",
+    "gcp-cloud-sql_access-grant",
     "gcp_address-setup", "cloudflare_record-add",
     "cloudflare_record-remove", "gcp_address-remove", "gcp_deploy-remove",
     "gcp-cloud-sql_access-remove", "gcp-cloud-sql_database-remove",
@@ -1579,6 +1588,11 @@ class Apply(object):
         if database is not None and database[1] == PP.SHARED_PLATFORM \
                 and all(row[2] == NONE for row in others):
             self.end("pending", p.pending)
+        if database is not None and database[1] == PP.GRANTS_NOT_READ \
+                and all(row[2] == NONE for row in others):
+            # Stage 6.2b: the grants not read, and nothing else to do: nothing is changed,
+            # and the plan's lines say why (the row's line, with its item).
+            self.end("pending", p.pending)
         if all(row[2] == NONE for row in p.items):
             if self.visibility_arg and not self.visibility_applied_earlier():
                 self.visibility_not_needed(p)
@@ -2052,8 +2066,13 @@ class Apply(object):
             parts.append("the start of the shared database instance, which then runs, charged "
                          "by the hour, until the night stop")
         if a("database") == "create":
-            parts.append("the database of %s on the shared instance, with their users, roles "
-                         "and settings" % dbnames)
+            parts.append("the database of %s on the shared instance, closed to the other "
+                         "projects, with their users, grants, roles and settings" % dbnames)
+        if a("database") == "close":
+            parts.append("the closing of the database to the other projects of the shared "
+                         "instance, with the grants of %s" % dbnames)
+        if a("database") == "grant":
+            parts.append("the grants of %s on the database" % dbnames)
         if a("database") == "update":
             parts.append("the database settings of the services of %s" % dbnames)
         if a("ci secrets") == "set":
@@ -2590,8 +2609,8 @@ class Apply(object):
         """The plan's items for `fix by hand` and `prepare the login`."""
         return x.get("item") in ("registry", "ci identity", "login", "go", "dns key") or (
             str(x.get("item")).startswith("address: ")) or (
-            x.get("item") == "database" and state(plan, "database") in (PP.TOO_LONG,
-                                                                        PP.SHARED_PLATFORM))
+            x.get("item") == "database" and state(plan, "database") in (
+                PP.TOO_LONG, PP.SHARED_PLATFORM, PP.ATTENTION, PP.GRANTS_NOT_READ))
 
     # -- the repository's sub-steps 1 to 4 -------------------------------------
 
@@ -3270,7 +3289,7 @@ class Apply(object):
     def substep_12a(self):
         d = self.decl()
         p = self.db_plan
-        if not d.database_components or action(p, "database") not in ("create", "update"):
+        if not d.database_components or action(p, "database") not in DATABASE_ACTIONS:
             return
         row = self.database_row()
         steps = DATABASE_STEPS[row]
@@ -3435,15 +3454,33 @@ class Apply(object):
     def instance_limit(self, sentence):
         self.end("pending", [item("database", INSTANCE_WAIT_HOW)], sentences=[sentence])
 
+    def database_u(self):
+        """Stage 6.2b: the platform's database administrator, before anything is made in
+        the instance (gcp-cloud-sql_admin-setup part=user: its Data API and its database
+        user, never its account or its bindings). Only `ready` goes on; anything else
+        ends the run `pending` before the database, with the skill's own lines."""
+        r = self.call(DB, "gcp-cloud-sql_admin-setup",
+                      {"sharedProjectId": self.shared_project_id,
+                       "instance": self.source.reads.values["instance"], "part": "user",
+                       "mode": "apply"}, what="the platform's database administrator")
+        if _status(r) in ("updated", "unchanged") and _out(r).get("state") == "ready":
+            self.note("gcp-cloud-sql_admin-setup", r)
+            if _status(r) == "updated":
+                self.mark_changed(cloud=True)
+            return
+        self.database_stop(r, sentences=[ADMIN_NOT_READY] + _answer(r),
+                           one=item("database", ADMIN_HOW), status="pending")
+
     def database_c(self):
         d = self.decl()
         r = self.call(DB, "gcp-cloud-sql_database-create",
                       {"sharedProjectId": self.shared_project_id,
                        "instance": self.source.reads.values["instance"], "project": d.name,
                        "environment": "dev", "mode": "apply"}, what="the database")
-        if _status(r) in ("created", "unchanged") and not _pending(r):
+        # Stage 6.2b: `updated` is a database found open and closed by this run.
+        if _status(r) in ("created", "updated", "unchanged") and not _pending(r):
             self.note("gcp-cloud-sql_database-create", r)
-            if _status(r) == "created":
+            if _status(r) in ("created", "updated"):
                 self.mark_changed(cloud=True)
             return
         self.database_stop(r)
@@ -4967,11 +5004,17 @@ def undeclared_close_args(d, environment, project_id, names):
             "mode": "apply"}
 
 
+# The actions of the row `database` that run sub-step 12a (stage 6.2b adds `close` and
+# `grant`, only ever read with the instance running: the instance is started only for
+# `create`, by the plan's outputs.database.start).
+DATABASE_ACTIONS = ("create", "close", "grant", "update")
+# "u" (stage 6.2b): the platform's database administrator, after the wait and before
+# anything is made in the instance.
 DATABASE_STEPS = {
     "settings": ("0b", "e"),
-    "start": ("0a", "0b", "0c", "a", "b", "c", "d", "e"),
-    "running": ("0a", "0b", "c", "d", "e"),
-    "starting": ("0a", "0b", "b", "c", "d", "e"),
+    "start": ("0a", "0b", "0c", "a", "b", "u", "c", "d", "e"),
+    "running": ("0a", "0b", "u", "c", "d", "e"),
+    "starting": ("0a", "0b", "b", "u", "c", "d", "e"),
     "other": (),
 }
 
