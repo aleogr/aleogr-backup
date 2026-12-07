@@ -8,6 +8,7 @@ import ast
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -1064,6 +1065,69 @@ class TestCiSecretNames(unittest.TestCase):
         argv = ["gh", "api", "-i", "-X", "DELETE",
                 "repos/example-org/example-repo/actions/secrets/GCP_PROJECT_ID"]
         self.assertIsNone(common.write_refusal("github_variables-remove", argv))
+
+
+class TestTheWritesOfAPromotion(unittest.TestCase):
+    """Stage 6.3b: project-promote writes the declaration, and backs up (and restores) it
+    and ci.yml; it may write no other file and remove none."""
+
+    def test_the_entry(self):
+        self.assertEqual(common.FILE_WRITES["project-promote"],
+                         [r"\.aleogr/project\.json", r"\.github/workflows/ci\.yml"])
+        self.assertNotIn("project-promote", common.FILE_REMOVES)
+
+    def test_the_two_files_and_nothing_else(self):
+        for path in (".aleogr/project.json", ".github/workflows/ci.yml"):
+            with self.subTest(path=path):
+                self.assertIsNone(common.file_refusal("project-promote", path))
+                self.assertIsNotNone(common.file_refusal("project-promote", path,
+                                                         removing=True))
+        for path in (".aleogr/project.jsonx", "x.aleogr/project.json", "aleogr/project.json",
+                     ".aleogr/other.json", ".aleogr/project.json/x", "./.aleogr/project.json",
+                     ".github/workflows/ci.yaml", ".github/workflows/deploy.yml",
+                     ".github/workflows/ci.yml.bak", "github/workflows/ci.yml",
+                     ".claude/settings.json", "web/go.mod", "web/Dockerfile", "README.md",
+                     "/tmp/.aleogr/project.json", "../.aleogr/project.json",
+                     ".aleogr/../.aleogr/project.json"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(common.file_refusal("project-promote", path))
+
+    def test_a_backup_of_the_two_files_and_its_restore(self):
+        old = os.getcwd()
+        folder = tempfile.mkdtemp()
+        try:
+            os.chdir(folder)
+            os.makedirs(".aleogr")
+            os.makedirs(os.path.join(".github", "workflows"))
+            for path, text in ((".aleogr/project.json", "{}\n"),
+                               (".github/workflows/ci.yml", "name: ci\n")):
+                with open(path, "w") as f:
+                    f.write(text)
+            record = []
+            backup = common.Backup("project-promote",
+                                   [".aleogr/project.json", ".github/workflows/ci.yml"],
+                                   stream=io.StringIO(), record=record)
+            self.assertTrue(backup.ok)
+            common.write_file("project-promote", ".aleogr/project.json", "changed\n",
+                              stream=io.StringIO())
+            with open(".github/workflows/ci.yml", "w") as f:
+                f.write("changed\n")
+            self.assertTrue(backup.restore())
+            self.assertEqual(record, ["restore .aleogr/project.json .github/workflows/ci.yml"])
+            with open(".aleogr/project.json") as f:
+                self.assertEqual(f.read(), "{}\n")
+            with open(".github/workflows/ci.yml") as f:
+                self.assertEqual(f.read(), "name: ci\n")
+            backup.discard()
+            with self.assertRaises(common.WriteRefused):
+                common.Backup("project-promote", [".aleogr/project.json", "web/go.mod"],
+                              stream=io.StringIO())
+            with self.assertRaises(common.WriteRefused):
+                common.write_file("project-promote", ".claude/settings.json", "{}\n",
+                                  stream=io.StringIO())
+        finally:
+            os.chdir(old)
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 if __name__ == "__main__":

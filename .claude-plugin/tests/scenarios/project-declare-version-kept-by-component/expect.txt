@@ -1,0 +1,7 @@
+# A component added: hom's version stays as it is.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: components\.api\.$
+FILE .aleogr/project.json ^    \{ "name": "api", "stack": "go", "path": "api", "version": "1\.27" \},$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{ "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \} \}$
+OUTPUT "changes": \["components\.api"\]
+NOT_CALLED .

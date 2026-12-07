@@ -1,0 +1,8 @@
+# environment=hom on a hom with a version, with a change elsewhere: the file is written,
+# hom's tenants and version as they were.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: cloud\.root\.$
+FILE .aleogr/project.json ^  "cloud": \{ "provider": "gcp", "region": "us-central1", "root": "tst" \},$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \}, "hom": \{ "tenants": \["globex"\], "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \} \}$
+OUTPUT "changes": \["cloud\.root"\]
+NOT_CALLED .

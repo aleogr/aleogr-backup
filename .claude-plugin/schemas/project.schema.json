@@ -128,7 +128,7 @@
       }
     },
     "environments": {
-      "description": "The project's environments: dev, and hom beside it, written in that order (hom needs dev). Each value is an empty object, or one with tenants. A declaration with environments has cloud, and a name of at least 3 characters.",
+      "description": "The project's environments: dev, and hom beside it, written in that order (hom needs dev). Each value is an empty object, or one with tenants; hom may also hold version, the commit it runs. A declaration with environments has cloud, and a name of at least 3 characters.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -147,7 +147,18 @@
             }
           }
         },
-        "hom": { "$ref": "#/properties/environments/properties/dev" }
+        "hom": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tenants": { "$ref": "#/properties/environments/properties/dev/properties/tenants" },
+            "version": {
+              "description": "Optional: the commit hom runs, a full commit id of 40 characters of 0-9 and a-f, written after tenants. Written only by project-promote, by a pull request the owner merges; project-declare keeps it as it is. Absent, nothing was promoted to hom yet.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        }
       },
       "dependentRequired": { "hom": ["dev"] }
     },

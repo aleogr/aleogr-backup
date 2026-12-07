@@ -522,6 +522,10 @@ _COMPONENT_KEYS = ("name", "stack", "path", "version", "database", "address", "p
 ADDRESS_VALUES = ("project", "component")
 _CLOUD_KEYS = ("provider", "region", "root")
 _ENVIRONMENT_KEYS = ("tenants",)
+# `hom` may also hold the version it runs (stage 6.3b): a full commit id, written only by
+# project-promote.
+_HOM_KEYS = ("tenants", "version")
+_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 # The environments a declaration may hold, in the order the file writes them: `hom` only
 # beside `dev`.
 DECLARED_ENVIRONMENTS = ("dev", "hom")
@@ -773,11 +777,17 @@ def check_declaration(data, min_version=None):
 def _check_environment(ename, env, project_address):
     """One environment: an empty object, or one with `tenants`, a list of one to
     MAX_TENANTS names, each once, each by the rule of a tenant's name; tenants need a
-    component with the address project (`project_address`: its name, or None)."""
+    component with the address project (`project_address`: its name, or None). `hom`
+    may also hold `version`, a full commit id (40 characters of 0-9 and a-f); `dev`
+    may not."""
     where = "environments.%s" % ename
     if not isinstance(env, dict):
         raise Invalid("%s must be an object, empty or with tenants" % where)
-    _unknown_keys(env, _ENVIRONMENT_KEYS, where)
+    _unknown_keys(env, _HOM_KEYS if ename == "hom" else _ENVIRONMENT_KEYS, where)
+    if "version" in env and (not _is_str(env["version"])
+                             or not _COMMIT.fullmatch(env["version"])):
+        raise Invalid("%s.version must be a full commit id of 40 characters of 0-9 and a-f"
+                      % where)
     if "tenants" not in env:
         return
     tenants = env["tenants"]
@@ -970,6 +980,13 @@ class Declaration(object):
         """{component: its declared `address`}."""
         return dict((c["name"], c["address"]) for c in self.components
                     if c.get("address") in ADDRESS_VALUES)
+
+    def version_of(self, environment):
+        """The commit `environment` is declared to run (`environments.<environment>.version`,
+        only `hom` has one), or None when it has none or is not declared."""
+        env = (self.data.get("environments") or {}).get(environment)
+        version = env.get("version") if isinstance(env, dict) else None
+        return version if isinstance(version, str) else None
 
     def database(self, environment):
         """<database>: <name>_<environment> with every - written _."""
