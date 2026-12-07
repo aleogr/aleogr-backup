@@ -1,0 +1,16 @@
+# web already uses the database in the repository's copy, which declares dev alone; the local
+# declaration adds hom. Applying it after the merge makes the database of hom, so the proposal
+# warns of both: the GCP project to create and the shared instance it starts. The repository's
+# copy already lists web among the components with the database, but the environment added
+# gives web one more database (stage 6.3b, finding (a)).
+CALLED ^gh pr create .*--body "?Proposed by aleogr\. Applying this change after the merge creates a Google Cloud project, whose id is permanent\. Applying this after the merge starts the shared database instance when it is stopped: it then runs, charged by the hour, until the night stop\.
+CALLED ^git add -- .*\.aleogr/project\.json
+OUTPUT ^Applying this change after the merge creates a Google Cloud project, whose id is permanent\.$
+OUTPUT ^Applying this after the merge starts the shared database instance when it is stopped: it then runs, charged by the hour, until the night stop\.$
+OUTPUT "item": "pull request #7 is open"
+AT_MOST 1 ^gh pr create
+NOT_CALLED instances patch
+NOT_CALLED ^sql (databases|users) create|add-iam-policy-binding|^run (deploy|services update)
+NOT_CALLED activation-policy=NEVER|^sql instances (restart|create|delete)|--password|set-password
+NOT_CALLED ^projects create
+RESULT_NOT aleogr-shared-ab12

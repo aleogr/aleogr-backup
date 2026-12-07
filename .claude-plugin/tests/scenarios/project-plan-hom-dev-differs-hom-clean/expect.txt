@@ -11,7 +11,8 @@ OUTPUT ^\| registry hom \| as declared \| none \|$
 OUTPUT ^\| ci identity hom \| as declared \| none \|$
 OUTPUT ^\| services hom \| as declared \| none \|$
 OUTPUT ^\| ci secrets hom \| as declared \| none \|$
-OUTPUT_NOT ^In hom:
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
 OUTPUT ^1 item has an action other than none: project-apply makes it\.$
 OUTPUT "status": "would-update"
 NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable|^run (deploy|services (update|delete))

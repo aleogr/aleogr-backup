@@ -1,0 +1,16 @@
+# hom has a version, aaaaaaa, whose declaration declares api and web; but ci.yml in this
+# folder is still the version-2 file, without the jobs of hom. The plan compares it with the
+# version-3 file of the promotion: the row ci differs, generate, and the lines say that the
+# file to generate has the deploy jobs of hom at the promoted commit. The block carries the
+# promotion, which project-apply passes back to github_ci-setup.
+CALLED ^git show a{40}:\.aleogr/project\.json$
+OUTPUT ^\| ci \| differs \| generate \|$
+OUTPUT ^ci\.yml is generated with the deploy jobs of dev for api, web\.$
+OUTPUT ^It also has the deploy jobs of hom for api, web, which build the promoted commit aaaaaaa\.$
+OUTPUT ^In hom:$
+OUTPUT ^Version: aaaaaaa, the commit promoted to hom\.$
+OUTPUT "ciPromoted": "a{40}",$
+OUTPUT "ciPromotedComponents": \["api:services/api", "web:web"\],$
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "status": "would-update"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

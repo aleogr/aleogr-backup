@@ -24,7 +24,8 @@ OUTPUT \{ "component": "web", "host": "globex\.demo-dev\.aleogr\.dev", "url": "h
 OUTPUT "repositoryTenants": \["acme", "globex"\],$
 OUTPUT "environments": \{ "hom": .*"addresses": \[\{ "component": "api", "host": "demo-api-hom\.aleogr\.dev", "url": "https://demo-api-hom\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready" \}, \{ "component": "web", "host": "demo-hom\.aleogr\.dev", "url": "https://demo-hom\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready" \}, \{ "component": "web", "host": "acme\.demo-hom\.aleogr\.dev", "url": "https://acme\.demo-hom\.aleogr\.dev", "state": "as declared", "mapping": "ready", "record": "ready", "tenant": "acme", "environment": "hom" \}\], "repositoryTenants": \["acme"\] \} \}
 OUTPUT_NOT Not declared, still there|notDeclared|could not be read|were not read|was not read|"removes"
-OUTPUT_NOT ^In hom:
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
 OUTPUT ^nothing to do$
 OUTPUT "status": "unchanged"
 OUTPUT "pending": \[\]

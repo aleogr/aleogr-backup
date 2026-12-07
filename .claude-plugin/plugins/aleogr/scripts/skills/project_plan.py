@@ -142,6 +142,22 @@ WAITING_LINE = ("The services of %s still run the placeholder image until CI dep
                 "merge the pull request that carries the deploy jobs, or, once it is merged, "
                 "merge a change to the component (re-running an older run deploys nothing "
                 "new).")
+# Stage 6.3b: in hom, a push deploys nothing; only a merged promotion does.
+WAITING_PROMOTE_LINE = ("The services of %s still run the placeholder image until a version "
+                        "is promoted to hom: /aleogr:project-promote proposes one.")
+# Stage 6.3b: the first line under `In hom:`, the version the declaration promotes.
+VERSION_LINE = "Version: %s, the commit promoted to hom."
+NOT_PROMOTED_LINE = "Version: not promoted yet; /aleogr:project-promote proposes one."
+# Stage 6.3b: after the line of the deploy jobs of dev, those of hom in the file to generate.
+PROMOTED_JOBS_LINE = ("It also has the deploy jobs of hom for %s, which build the promoted "
+                      "commit %s.")
+# The row ci when the declaration at the promoted commit cannot be read: the tooling
+# cannot write ci.yml's hom jobs, so it writes nothing (its own item, its `how`).
+PROMOTED_UNREADABLE = "needs attention: the promoted commit %s cannot be read"
+PROMOTED_UNREADABLE_WHY = "the declaration at the promoted commit %s cannot be read"
+PROMOTED_UNREADABLE_HOW = ("%s: bring that commit into this folder (git fetch), or fix the "
+                           "version of hom in the declaration, then run /aleogr:project-plan "
+                           "again")
 ROUTE_LINE = ("The route GET /db is not in %s/main.go, which is not the file the tooling "
               "wrote: add the line mux.HandleFunc(\"GET /db\", dbCheck) to its router.")
 NOT_READ_LINE = "The database itself and its grants were not read: the shared instance is %s."
@@ -529,6 +545,8 @@ _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 # The environments a declaration may hold, in the order the file writes them: `hom` only
 # beside `dev`.
 DECLARED_ENVIRONMENTS = ("dev", "hom")
+# The environment that runs a promoted version (stage 6.3b).
+PROMOTED = "hom"
 
 _NAME = re.compile(r"^[a-z](?:[a-z0-9-]{0,12}[a-z0-9])?$")
 _OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
@@ -1103,7 +1121,7 @@ PROJECT_FIELDS = (
     "repository_environments", "repository_database_components", "repository_addresses",
     "repository_public", "repository_components", "pull_request", "go_setup",
     "folder_removes", "copy_hosts", "settings_file", "ci", "deploy_list",
-    "ci_default_branch")
+    "ci_default_branch", "promotion")
 
 
 class Reads(object):
@@ -1152,6 +1170,9 @@ class Reads(object):
         self.ci = None  # step 15
         self.deploy_list = None  # the deploy list of step 15
         self.ci_default_branch = None
+        # Step 15 (stage 6.3b), when hom has a version: github_promotion-describe of that
+        # commit (the components declared at it, each with its path then).
+        self.promotion = None
         self.others = []  # the forks of the other declared environments, in order
         self._start(env)
 
@@ -3302,7 +3323,8 @@ def deploy_list(r):
         missing = _out(r.deploy).get("missing") or []
         return [n for n in d.names if n not in missing]
     first = r.local_ci_first or ""
-    if first.startswith("# aleogr-ci 2 "):
+    # The marker of version 3 (stage 6.3b, a promotion) lists dev's jobs as version 2 does.
+    if first.startswith("# aleogr-ci 2 ") or first.startswith("# aleogr-ci 3 "):
         for word in first.split():
             if word.startswith("deploy=%s:" % TAKEN_OUT):
                 listed = word[len("deploy=%s:" % TAKEN_OUT):].split("+")
@@ -3310,18 +3332,81 @@ def deploy_list(r):
     return []
 
 
+def ci_args(d, workflows, branch, deploy, promotion, mode, ref=None):
+    """The arguments of github_ci-setup, the one place they are built (step 15,
+    project-apply's sub-step 2, project-promote). `deploy`: the components that get a
+    deploy job of dev; `promotion`: None, or (the commit promoted to hom, ["name:path"]
+    of the components deployed to hom at it, each with its path at that commit), passed
+    only beside deploy jobs and with at least one component; `ref`: None (the skill's
+    default, keep) or `keep` / `latest`."""
+    a = {"owner": d.owner, "name": d.repo_name, "components": d.components_arg(),
+         "workflows": workflows, "defaultBranch": branch}
+    deploy = list(deploy or [])
+    if deploy:
+        a.update({"deploy": TAKEN_OUT, "deployComponents": ",".join(deploy),
+                  "project": d.name, "region": d.region})
+        if promotion and promotion[1]:
+            a.update({"promoted": promotion[0],
+                      "promotedComponents": ",".join(promotion[1])})
+    if ref is not None:
+        a["ref"] = ref
+    a["mode"] = mode
+    return a
+
+
+def promoted_components(r):
+    """The components that get a job of hom (stage 6.3b): those the declaration declares at
+    the promoted commit (step 15's github_promotion-describe) that the deploy list still
+    lists, each as "name:path" with its path at that commit, sorted by name. [] when hom
+    has no version; None when the promoted commit or its declaration could not be read
+    (the row ci then needs attention, and nothing writes ci.yml)."""
+    d = r.decl
+    version = d.version_of(PROMOTED) if d is not None else None
+    if not version:
+        return []
+    commit = _out(r.promotion).get("commit")
+    listed = commit.get("components") if isinstance(commit, dict) else None
+    if not isinstance(listed, list) or commit.get("sha") != version:
+        return None
+    deploy = r.deploy_list if r.deploy_list is not None else deploy_list(r)
+    out = []
+    for c in listed:
+        if not isinstance(c, dict) or not _is_str(c.get("name")) \
+                or not _is_str(c.get("path")):
+            return None
+        if c["name"] in deploy:
+            out.append((c["name"], c["path"]))
+    return ["%s:%s" % c for c in sorted(out)]
+
+
+def promotion_why(r):
+    """Why the promoted commit could not be read: github_promotion-describe's `why`."""
+    commit = _out(r.promotion).get("commit")
+    why = commit.get("why") if isinstance(commit, dict) else None
+    if _is_str(why) and why:
+        return why
+    return PROMOTED_UNREADABLE_WHY % r.decl.version_of(PROMOTED)[:7]
+
+
 def read_ci(r, caller):
-    """Step 15. False when it ended the plan."""
+    """Step 15. False when it ended the plan. When hom has a version (stage 6.3b), the
+    declaration at that commit is read first (github_promotion-describe), and the
+    components it gives (promoted_components) get their job of hom."""
     d = r.decl
     r.deploy_list = deploy_list(r)
     r.ci_default_branch = _out(r.describe).get("defaultBranch")
-    a = {"owner": d.owner, "name": d.repo_name, "components": d.components_arg(),
-         "workflows": r.values["workflows"], "defaultBranch": r.ci_default_branch,
-         "mode": "plan"}
-    if r.deploy_list:
-        a.update({"deploy": TAKEN_OUT, "deployComponents": ",".join(r.deploy_list),
-                  "project": d.name, "region": d.region})
-    r.ci = caller.call(GH, "github_ci-setup", a)
+    version = d.version_of(PROMOTED)
+    if version:
+        r.promotion = caller.call(GH, "github_promotion-describe", {
+            "owner": d.owner, "name": d.repo_name, "branch": r.ci_default_branch or "main",
+            "commit": version})
+        if _failed(r.promotion):
+            r.failure = _call_failure(r.promotion, "ci")
+            return False
+    promoted = promoted_components(r)
+    r.ci = caller.call(GH, "github_ci-setup", ci_args(
+        d, r.values["workflows"], r.ci_default_branch, r.deploy_list,
+        (version, promoted) if promoted else None, "plan"))
     if _failed(r.ci):
         r.failure = _call_failure(r.ci, "ci")
         return False
@@ -3439,6 +3524,8 @@ def components_row(r):
 
 
 def ci_row(r):
+    if promoted_components(r) is None:
+        return ("ci", PROMOTED_UNREADABLE % r.decl.version_of(PROMOTED)[:7], "fix by hand")
     local = _out(r.ci).get("local")
     if local == "as-declared":
         return ("ci", "as declared", NONE)
@@ -4582,7 +4669,8 @@ PROJECT_OUTPUTS = ("project", "repository", "visibility", "exposes", "items", "g
                    "checks", "changed", "repositoryEnvironments",
                    "repositoryDatabaseComponents", "ciDeployComponents", "defaultBranch",
                    "repositoryAddresses", "settingsFile", "repositoryPublic",
-                   "folderRemoves", "componentsRemoved", "closes")
+                   "folderRemoves", "componentsRemoved", "closes", "ciPromoted",
+                   "ciPromotedComponents")
 
 
 def outputs(r, items):
@@ -4663,6 +4751,13 @@ def environment_outputs(r, items):
         environment = {"name": TAKEN_OUT, "projectId": r.project_id}
     ci_ran = r.ci is not None and not _failed(r.ci)
     out = _outputs(r, items, d, environment, ci_ran)
+    if d is not None and ci_ran and d.version_of(PROMOTED):
+        # Stage 6.3b, only when hom has a version: the promotion step 15 passed to
+        # github_ci-setup (none: null, and the components [] or, unread, null), which
+        # project-apply passes back through ci_args.
+        promoted = promoted_components(r)
+        out["ciPromoted"] = d.version_of(PROMOTED) if promoted else None
+        out["ciPromotedComponents"] = promoted
     if d is not None and d.address_names and not failed:
         # Only for a declaration with an address: without one the block is what it was.
         out["addresses"] = addresses_output(r)
@@ -4720,6 +4815,13 @@ def environment_outputs(r, items):
         # (closes() is empty for a failed plan, but for an environment taken out whose
         # services were read before the failure.)
         out["closes"] = closes(r)
+    if d is not None and not failed and r.env == PROMOTED and d.environments:
+        # Stage 6.3b: the version hom is declared to run (null before the first
+        # promotion), right after `environment`.
+        keys = list(out)
+        at = keys.index("environment") + 1
+        out = dict([(k, out[k]) for k in keys[:at]] + [("version", d.version_of(PROMOTED))]
+                   + [(k, out[k]) for k in keys[at:]])
     return out
 
 
@@ -4884,6 +4986,9 @@ def project_pending(r, items):
                     add(p)
     if components is not None and components[1] == NEEDS_GO:
         add(pending_item("go", GO_HOW))
+    ci = _row(items, "ci")
+    if ci is not None and ci[2] == "fix by hand":  # only the promoted commit unread
+        add(pending_item("ci", PROMOTED_UNREADABLE_HOW % promotion_why(r)))
     return out
 
 
@@ -5039,14 +5144,59 @@ def _lines_under(p):
                        % (TAKEN_OUT, ", ".join(listed)))
         else:
             out.append("ci.yml is generated without deploy jobs.")
+        promoted = promoted_components(r) if listed else []
+        if promoted:
+            # Stage 6.3b: the jobs of hom, at the promoted commit.
+            out.append(PROMOTED_JOBS_LINE % (", ".join(c.split(":", 1)[0] for c in promoted),
+                                             d.version_of(PROMOTED)[:7]))
         later = [n for n in d.names if n not in listed]
         if later:
             out.append("The deploy job of %s comes once its service exists." % ", ".join(later))
-    out += environment_lines(p, out)
-    for environment in getattr(p, "environments", [])[1:]:
-        lines = environment_lines(p.of(environment), out, project=False)
+    if ci is not None and ci[2] == "fix by hand":
+        # Stage 6.3b: the promoted commit could not be read.
+        how = [x for x in p.pending if x["item"] == "ci"]
+        if how:
+            out.append("%s. The owner does this by hand: project-apply does not."
+                       % _capital(how[0]["how"]))
+    environments = getattr(p, "environments", [])
+    if len(environments) > 1:
+        # Stage 6.3b: the project's lines first, then each environment's under its name,
+        # the first one's included.
+        out += project_environment_lines(p)
+        lines = environment_lines(p.of(environments[0]), out, project=False)
+        if lines:
+            out += ["In %s:" % environments[0]] + lines
+    else:
+        out += environment_lines(p, out)
+    for environment in environments[1:]:
+        lines = version_lines(d, environment)
+        lines += environment_lines(p.of(environment), out, project=False)
         if lines:
             out += ["In %s:" % environment] + lines
+    return out
+
+
+def version_lines(d, environment):
+    """The first line under `In hom:` (stage 6.3b): the version the declaration promotes
+    to it, or that none is promoted yet; none for another environment."""
+    if environment != PROMOTED:
+        return []
+    version = d.version_of(PROMOTED)
+    return [VERSION_LINE % version[:7] if version else NOT_PROMOTED_LINE]
+
+
+def project_environment_lines(p):
+    """The lines of the project that environment_lines(project=True) says among the first
+    environment's (a route to add by hand, Go to install), said before any environment's
+    when more than one is declared (stage 6.3b)."""
+    r = p.reads
+    out = []
+    for c, res in r.go_setup:
+        if c.get("database") is True and _out(res).get("route") == "manual":
+            out.append(ROUTE_LINE % c["path"])
+    components = _row(p.items, "components")
+    if components is not None and components[1] == NEEDS_GO:
+        out.append(GO_LINE % ", ".join(modules_to_add(r)))
     return out
 
 
@@ -5073,7 +5223,8 @@ def environment_lines(p, said, project=True):
     if services is not None and services[2] == "prepare the login":
         out.append(LOGIN_LINE)
     if services is not None and services[1].startswith("waiting for the first deploy: "):
-        out.append(WAITING_LINE % services[1][len("waiting for the first deploy: "):])
+        out.append((WAITING_PROMOTE_LINE if r.env == PROMOTED else WAITING_LINE)
+                   % services[1][len("waiting for the first deploy: "):])
     out += public_lines(r)
     out += closes_undeclared_lines(r)
     out += _address_lines(r, row("addresses"))

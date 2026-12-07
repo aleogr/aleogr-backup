@@ -2624,7 +2624,10 @@ class Apply(object):
         if not names:
             return False
         listed = self.first.outputs.get("repositoryDatabaseComponents")
-        return listed is None or any(n not in listed for n in names)
+        # Stage 6.3b, finding (a): an environment added to a component that already has
+        # the database gives it one more database too.
+        return listed is None or any(n not in listed for n in names) \
+            or self.adds_environment()
 
     def adds_address(self):
         """The folder's declaration gives a component an address the repository's copy
@@ -2660,14 +2663,14 @@ class Apply(object):
         # 2. the CI file
         ci_written = False
         if action(plan, "ci") == "generate":
-            a = {"owner": d.owner, "name": d.repo_name, "components": d.components_arg(),
-                 "workflows": self.source.reads.values["workflows"],
-                 "defaultBranch": plan.outputs.get("defaultBranch")}
-            deploy = plan.outputs.get("ciDeployComponents") or []
-            if deploy:
-                a.update({"deploy": PP.TAKEN_OUT, "deployComponents": ",".join(deploy),
-                          "project": d.name, "region": d.region})
-            a["mode"] = "apply"
+            # The plan's own arguments (PP.ci_args), the promotion of hom included
+            # (stage 6.3b): the plan and this run reach the same file.
+            promoted = plan.outputs.get("ciPromoted")
+            a = PP.ci_args(d, self.source.reads.values["workflows"],
+                           plan.outputs.get("defaultBranch"),
+                           plan.outputs.get("ciDeployComponents") or [],
+                           (promoted, plan.outputs.get("ciPromotedComponents") or [])
+                           if promoted else None, "apply")
             r = self.call(GH, "github_ci-setup", a)
             ok = _status(r) in ("created", "updated", "unchanged") and not _pending(r)
             if _status(r) in ("created", "updated"):
@@ -2870,7 +2873,6 @@ class Apply(object):
         st = _status(r)
         o = _out(r)
         pr = o.get("pullRequest") if isinstance(o.get("pullRequest"), dict) else None
-        cause = first_sentence(r)
         if st == "created" and pr:
             self.add_line("github_pull-request-open: created")
             self.mark_changed()
@@ -2891,37 +2893,11 @@ class Apply(object):
                 sentences.append(NOT_APPLIED_YET % _capital(text))
             items += [x for x in plan.pending if self.owner_item(plan, x)]
             self.end("updated", items, sentences=sentences, table=plan)
-        # Any other ending: a stop.
-        branch = _local_branch(r)
-        if branch:
-            own = _pending(r)
-            nxt = None
-            for x in own:
-                if x.get("item") == "open the pull request":
-                    nxt = x.get("how")
-            rest = [x for x in own if x.get("item") != "open the pull request"]
-            template = BRANCH_HOW if self.written else BRANCH_ONLY_HOW
-            how = template % (as_how(cause), branch, nxt or BRANCH_NEXT)
-            sentences = [cause]
-            if self.written:
-                sentences.append(FILES_IN_BRANCH % branch)
+        # Any other ending: a stop (proposal_stop).
+        st, items, sentences, changed = proposal_stop(r, self.written)
+        if changed:
             self.mark_changed()
-            self.end("updated", [item("declaration", how)] + rest, sentences=sentences,
-                     table=plan)
-        if st == "updated":
-            self.mark_changed()
-            self.end("updated", [item("declaration", as_how(cause))] + _pending(r),
-                     sentences=[cause], table=plan)
-        if st == "unchanged":
-            if self.written:
-                self.generation_stop(plan, "declaration", r)
-            self.end("failed", [item("declaration", VERIFY_HOW)], sentences=[cause],
-                     table=plan)
-        if self.written:
-            self.generation_stop(plan, "declaration", r)
-        self.end(st if st in ("failed", "pending") else "failed",
-                 [item("declaration", as_how(cause))] + _pending(r),
-                 sentences=_answer(r)[:2] or [cause], table=plan)
+        self.end(st, items, sentences=sentences, table=plan)
 
     def owner_item(self, plan, x):
         """The plan's items for `fix by hand` and `prepare the login`, of any environment
@@ -5526,6 +5502,42 @@ def _skill_name(result):
     if provider == "go":
         return "go_%s" % action_name
     return action_name
+
+
+def proposal_stop(result, written):
+    """The stop of a proposal: github_pull-request-open's `result` did not open the pull
+    request. `written`: the files this run wrote in the folder, in order. Returns
+    (status, items, sentences, changed): what the run ends with, and whether something was
+    changed all the same (a commit in a local branch, a branch pushed). One text for
+    project-apply and project-promote."""
+    st = _status(result)
+    cause = first_sentence(result)
+    branch = _local_branch(result)
+    if branch:
+        own = _pending(result)
+        nxt = None
+        for x in own:
+            if x.get("item") == "open the pull request":
+                nxt = x.get("how")
+        rest = [x for x in own if x.get("item") != "open the pull request"]
+        template = BRANCH_HOW if written else BRANCH_ONLY_HOW
+        how = template % (as_how(cause), branch, nxt or BRANCH_NEXT)
+        sentences = [cause]
+        if written:
+            sentences.append(FILES_IN_BRANCH % branch)
+        return "updated", [item("declaration", how)] + rest, sentences, True
+    if st == "updated":
+        return ("updated", [item("declaration", as_how(cause))] + _pending(result), [cause],
+                True)
+    if written:
+        # As a stop of the generation (Apply.generation_stop): the files are kept.
+        return ("updated", [item("declaration", FILES_KEPT_HOW % as_how(cause))]
+                + _pending(result), [cause, FILES_KEPT % ", ".join(written)], False)
+    if st == "unchanged":
+        return "failed", [item("declaration", VERIFY_HOW)], [cause], False
+    return (st if st in ("failed", "pending") else "failed",
+            [item("declaration", as_how(cause))] + _pending(result),
+            _answer(result)[:2] or [cause], False)
 
 
 def _local_branch(r):

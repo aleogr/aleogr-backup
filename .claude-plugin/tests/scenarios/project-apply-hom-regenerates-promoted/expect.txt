@@ -1,0 +1,21 @@
+# hom runs the promoted commit aaaaaaa, whose declaration has api alone, and ci.yml is the
+# version-3 file of that promotion. The folder's declaration, not merged, adds web. The proposal
+# regenerates ci.yml with the plan's own arguments: it keeps the job of hom of api, at the
+# promoted commit, and the workflows pinned at the commit the file already pins (a local
+# version-3 file: the head of the workflows repository is not read); web has no job of hom
+# (and no deploy job of dev yet: its service does not exist).
+CALLED ^git show a{40}:\.aleogr/project\.json$
+NOT_CALLED repos/aleogr/aleogr/commits
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api project=demo branch=main region=us-central1 promoted=a{40} hom=api:services/api$
+FILE .github/workflows/ci.yml ^  deploy-api-hom:$
+FILE .github/workflows/ci.yml ^      ref: "a{40}"$
+FILE .github/workflows/ci.yml ^    uses: aleogr/aleogr/\.github/workflows/deploy-cloud-run\.yml@1{40}$
+FILE_NOT .github/workflows/ci.yml deploy-web-hom|deploy-web-dev|@3{40}
+FILE web/go.mod ^module github\.com/example-org/demo/web$
+CALLED ^git add -- \.aleogr/project\.json \.github/workflows/ci\.yml web/
+CALLED ^gh pr create --repo example-org/demo
+OUTPUT ^github_ci-setup: updated$
+OUTPUT ^It also has the deploy jobs of hom for api, which build the promoted commit aaaaaaa\.$
+OUTPUT "status": "updated"
+OUTPUT "item": "pull request #7 is open"
+NOT_CALLED ^run (deploy|services (update|add-iam-policy-binding))|^iam service-accounts create|^gh (variable|secret) set|^services enable

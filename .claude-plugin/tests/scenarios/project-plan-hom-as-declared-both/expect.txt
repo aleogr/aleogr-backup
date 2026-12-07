@@ -24,7 +24,8 @@ OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId"
 OUTPUT "GCP_PROJECT_ID": "aleogr-hom-demo-ab12"
 OUTPUT "repositoryEnvironments": \["dev", "hom"\]
 OUTPUT ^nothing to do$
-OUTPUT_NOT ^In hom:
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
 OUTPUT "status": "unchanged"
 NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable
 OUTPUT_NOT "action": "(tools-check|environment-describe|registry-describe|ci-identity-setup|login-describe|deploy-describe|variables-set)"

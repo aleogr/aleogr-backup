@@ -1,0 +1,12 @@
+# api was at api when aaaaaaa was promoted to hom, and is at services/api today. The job of hom
+# builds the promoted commit, so it is given the path api had at that commit: ci.yml is the
+# version-3 file with hom=api:api+web:web (the dev job of api keeps today's path), and the
+# row ci is as declared against it.
+CALLED ^git show a{40}:\.aleogr/project\.json$
+OUTPUT ^\| ci \| as declared \| none \|$
+OUTPUT "ciPromotedComponents": \["api:api", "web:web"\],$
+OUTPUT ^Version: aaaaaaa, the commit promoted to hom\.$
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web .* hom=api:api\+web:web$
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable
