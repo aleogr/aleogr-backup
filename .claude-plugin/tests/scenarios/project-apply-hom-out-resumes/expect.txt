@@ -1,0 +1,57 @@
+# Stage 6.3c, a run cut between its commands: hom taken out of the merged declaration, as
+# in project-apply-hom-out-removes but with no address left, the instance running. A step
+# limit of one second makes every command make exactly one step, so the removal of hom
+# takes six commands: the database, web's user, web's roles, the CI secrets of hom, the
+# GCP project of hom, the closing plan. Each command's plan no longer lists what the one
+# before removed: the run goes on from what its first plan removed, carried (the carry's
+# environment is hom, which the declaration no longer has), and the gate of the project's
+# delete is judged across the commands. dev is passed over in every command: it has
+# nothing to do. Nothing is removed twice, and the final answer is the one-command run's.
+COMMANDS 6
+CALLED ^sql export sql aleogr-shared gs://aleogr-shared-ab12-aleogr-copies/demo_hom/[0-9]{8}T[0-9]{6}Z\.sql\.gz --database=demo_hom --project=aleogr-shared-ab12$
+CALLED ^storage objects describe gs://aleogr-shared-ab12-aleogr-copies/demo_hom/[0-9]{8}T[0-9]{6}Z\.sql\.gz --format=json$
+CALLED ^sql databases delete demo_hom --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+CALLED ^sql users delete demo-web@aleogr-hom-demo-ab12\.iam --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+CALLED ^projects remove-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:demo-web@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.client --condition=None --format=none$
+CALLED ^projects remove-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:demo-web@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.instanceUser --condition=None --format=none$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_PROJECT_ID$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_WIF_PROVIDER$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_CI_ACCOUNT$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$
+CALLED ^projects delete aleogr-hom-demo-ab12 --quiet$
+ORDER ^sql databases delete >> ^sql users delete
+ORDER ^sql users delete >> ^projects remove-iam-policy-binding
+ORDER ^projects remove-iam-policy-binding >> ^gh api -i -X DELETE
+ORDER ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$ >> ^projects delete
+COUNT 1 ^projects delete
+COUNT 2 ^projects remove-iam-policy-binding
+COUNT 1 ^sql export sql
+COUNT 1 ^sql databases delete
+COUNT 1 ^sql users delete
+COUNT 4 ^gh api -i -X DELETE
+NOT_CALLED --request DELETE|^beta run domain-mappings delete
+NOT_CALLED ^projects (undelete|update|add-iam-policy-binding|set-iam-policy)
+NOT_CALLED ^run services (delete|update)|^iam service-accounts delete|^artifacts (packages|repositories|docker) delete|^iam workload-identity-pools (delete|providers delete)
+NOT_CALLED ^sql (databases|users) delete (postgres|other|demo-old)|other-web@|^sql (import|instances (restart|create|delete))
+NOT_CALLED ^storage (buckets|objects) (delete|update|create)|^storage rm|^gh api .*(variables|OTHER|-X (PUT|PATCH|POST))|^gh repo
+NOT_CALLED ^gh pr create|^git (switch|add|commit|push)|^run deploy
+OUTPUT ^gcp-cloud-sql_access-remove: removed$
+OUTPUT ^gcp-cloud-sql_database-remove: removed$
+OUTPUT ^github_variables-remove: removed$
+OUTPUT ^gcp_environment-remove: removed$
+OUTPUT ^The database access of web was removed: its roles and its database user\.$
+OUTPUT ^Removed the database demo_hom\.$
+OUTPUT ^The CI secrets of the repository were removed: GCP_HOM_PROJECT_ID, GCP_HOM_WIF_PROVIDER, GCP_HOM_CI_ACCOUNT, GCP_HOM_IMAGE_PATH\.$
+OUTPUT ^Removed the GCP project aleogr-hom-demo-ab12\.$
+OUTPUT ^nothing to do$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT Nothing was removed|This plan removes|stays|needs attention|\| environment hom \|
+OUTPUT_NOT could not be recalled|^next:|"status": "continue"|limit of eight commands
+OUTPUT_NOT aleogr-shared-ab12|demo-web@|gserviceaccount|p123456789012|@example\.com|fixture-key
+RESULT_NOT aleogr-shared-ab12|aleogr-copies|demo-web@|p123456789012|@example\.com
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

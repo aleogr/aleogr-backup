@@ -1,0 +1,30 @@
+# Stage 6.3c: as project-apply-hom-out-removes, but dev has work of its own: the CI secret
+# GCP_IMAGE_PATH of dev is missing. The run works through the declared dev first: it sets
+# that secret, and only then, nothing of dev left open, removes hom, in 6.1c-2's order and
+# on the names of hom only, under confirmRemove=env:hom,demo_hom. Nothing of dev is
+# removed.
+CALLED ^gh secret set GCP_IMAGE_PATH --repo example-org/demo --body us-central1-docker\.pkg\.dev/aleogr-dev-demo-ab12/demo$
+COUNT 1 ^gh secret set
+ORDER ^gh secret set GCP_IMAGE_PATH >> --request DELETE
+CALLED ^beta run domain-mappings delete --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+CALLED ^sql databases delete demo_hom --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$
+CALLED ^projects delete aleogr-hom-demo-ab12 --quiet$
+ORDER --request DELETE >> ^beta run domain-mappings delete
+ORDER ^beta run domain-mappings delete >> ^sql export sql
+ORDER ^sql databases delete >> ^sql users delete
+ORDER ^projects remove-iam-policy-binding >> ^gh api -i -X DELETE
+ORDER ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$ >> ^projects delete
+COUNT 1 ^projects delete
+COUNT 4 ^gh api -i -X DELETE
+OUTPUT ^github_variables-set: updated$
+OUTPUT ^gcp_environment-remove: removed$
+OUTPUT ^Removed the GCP project aleogr-hom-demo-ab12\.$
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+# Nothing of dev is removed: its GCP project, its database, its accounts, its addresses or
+# its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|set-iam-policy|export|import|patch).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

@@ -1,0 +1,6 @@
+{
+  "name": "demo_hom/x.sql.gz",
+  "bucket": "aleogr-shared-ab12-aleogr-copies",
+  "size": 456,
+  "content_type": "application/x-sql"
+}

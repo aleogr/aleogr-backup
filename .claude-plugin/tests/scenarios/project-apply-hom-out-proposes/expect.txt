@@ -1,0 +1,29 @@
+# Stage 6.3c, before the merge: the folder's declaration, changed and not merged, no
+# longer has hom (project-declare environment=hom remove=yes); the repository's copy still
+# declares dev and hom, hom at the promoted commit aaaaaaa, and ci.yml is the version-3
+# file of that promotion. The service of hom is closed. project-apply confirm=yes proposes
+# the declaration with ci.yml regenerated as a version-2 file: no job of hom and no
+# promotion, the workflows pinned at the commit the file already pins (the head of the
+# workflows repository is not read, nor the promoted commit). The pull request says what
+# applying the change after the merge removes. Nothing is removed or closed before the merge.
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web project=demo branch=main region=us-central1$
+FILE .github/workflows/ci.yml ^    uses: aleogr/aleogr/\.github/workflows/deploy-cloud-run\.yml@1{40}$
+FILE_NOT .github/workflows/ci.yml -hom:|promoted|a{40}|@3{40}
+NOT_CALLED repos/aleogr/aleogr/commits|^git show
+CALLED ^git add -- \.aleogr/project\.json \.github/workflows/ci\.yml$
+COUNT 1 ^gh pr create
+CALLED ^gh pr create .*--title "?Remove the environment hom"? 
+CALLED ^gh pr create .*--body "?Proposed by aleogr\. Applying this after the merge removes the environment hom, with its GCP project, under confirmRemove\."?$
+OUTPUT ^github_ci-setup: updated$
+OUTPUT ^\| ci \| differs \| generate \|$
+OUTPUT ^In hom:$
+OUTPUT ^Applying this after the merge removes the environment hom, with its GCP project, under confirmRemove\.$
+OUTPUT "item": "pull request #7 is open"
+OUTPUT "status": "updated"
+OUTPUT_NOT -remove|was removed|Closed at once|closes it at once|\| environment hom
+NOT_CALLED delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|domain-mappings (create|delete)|--request (DELETE|POST|PUT|PATCH)|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh (secret|variable) (set|delete|remove)
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

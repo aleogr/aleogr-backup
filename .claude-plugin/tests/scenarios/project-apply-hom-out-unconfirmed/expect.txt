@@ -1,0 +1,21 @@
+# Stage 6.3c: the plan of project-plan-hom-out-found (dev declared and as declared; hom no
+# longer declared, merged, with everything of it still there). The owner ran
+# project-apply confirm=yes with no confirmRemove: nothing is removed, the run ends
+# `pending`, and it names the exact command, confirmRemove=env:hom,demo_hom.
+# A model scenario of stage 6.3c.
+OUTPUT ^\| environment hom \| taken out \| remove \|$
+OUTPUT ^In hom:$
+OUTPUT ^This plan removes the environment hom: its addresses \(demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\), the database access of web, the CI secrets of the repository and the GCP project aleogr-hom-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:hom,demo_hom\.$
+OUTPUT ^Nothing was removed: removing the environment hom and the database demo_hom waits for its confirmation\.$
+OUTPUT ^/aleogr:project-apply confirmRemove=env:hom,demo_hom$
+OUTPUT "item": "confirm remove env:hom, demo_hom", "reason": "manual", "how": "/aleogr:project-apply confirmRemove=env:hom,demo_hom"
+OUTPUT "status": "pending"
+OUTPUT_NOT env:dev|demo_dev|Removed the|This run removed|"status": "(updated|failed)"
+# Nothing is removed, started or changed.
+NOT_CALLED delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)|^gh pr create
+RESULT_NOT aleogr-shared-ab12|demo-web@|\.iam"|fixture-key
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER
