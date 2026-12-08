@@ -614,10 +614,17 @@ SECRET_REMOVES = [
     ["gh", "api", "-i", "-X", "DELETE",
      "repos/example-org/example-repo/actions/secrets/" + n] for n in CI_SECRETS]
 SECRET_REMOVE = SECRET_REMOVES[0]
+# Stage 6.3c: the four of hom, deleted by the same shape (github_variables-remove
+# environment=hom): the shape accepts the eight and no other.
+HOM_CI_SECRETS = ["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
+                  "GCP_HOM_IMAGE_PATH"]
+HOM_SECRET_REMOVES = [
+    ["gh", "api", "-i", "-X", "DELETE",
+     "repos/example-org/example-repo/actions/secrets/" + n] for n in HOM_CI_SECRETS]
 
 GCLOUD_SKILLS = sorted(GCLOUD_ALLOWED)
 ALLOWED.update(GCLOUD_ALLOWED)
-ALLOWED["github_variables-remove"] = SECRET_REMOVES
+ALLOWED["github_variables-remove"] = SECRET_REMOVES + HOM_SECRET_REMOVES
 
 ALWAYS_REFUSED += [
     # any delete
@@ -3198,6 +3205,57 @@ class TestTheRemovalsOfPart6c2(unittest.TestCase):
     def test_the_skills_have_no_other_write(self):
         for skill in ("github_variables-remove", "gcp_environment-remove"):
             self.assertEqual(len(common.WRITE_SHAPES[skill]), 1)
+
+
+class TestTheSecretsOfHomRemoved(unittest.TestCase):
+    """Stage 6.3c: the delete of a CI secret accepts the eight names (the four of dev
+    and the four of hom) and no other; every other skill, no skill and every other shape
+    stay refused."""
+
+    def test_the_eight_names_pass(self):
+        self.assertEqual(list(common.ci_secret_names("hom")), HOM_CI_SECRETS)
+        for cmd in SECRET_REMOVES + HOM_SECRET_REMOVES:
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertIsNone(refusal("github_variables-remove", cmd))
+                self.assertIsNone(common.always_refused(cmd, "github_variables-remove"))
+                self.assertIsNotNone(common.read_refusal(cmd))
+
+    def test_a_ninth_name_and_every_other_shape_are_refused(self):
+        s = HOM_SECRET_REMOVES[0]
+        path = "repos/example-org/example-repo/actions/"
+        refused = [s[:5] + [path + "secrets/" + n] for n in (
+            "GCP_PRD_PROJECT_ID", "GCP_HOM_REGION", "GCP_HOM_PROJECT_ID0", "GCP_HOM_",
+            "HOM_PROJECT_ID", "GCP_HOM_HOM_PROJECT_ID", "gcp_hom_project_id",
+            "GCP_HOM_PROJECT_IDGCP_PROJECT_ID", "GCP_DEV_PROJECT_ID", "OTHER_TOKEN")] + [
+            s[:5] + [path + "secrets/GCP_HOM_PROJECT_ID/"],
+            s[:5] + [path + "variables/GCP_HOM_PROJECT_ID"],
+            s[:5] + ["repos/example-org/example-repo/environments/hom/secrets/"
+                     "GCP_HOM_PROJECT_ID"],
+            s[:5] + ["orgs/example-org/actions/secrets/GCP_HOM_PROJECT_ID"],
+            s + ["x"], s[:2] + ["-i", "-X", "PUT", s[5]],
+            ["gh", "secret", "delete", "GCP_HOM_PROJECT_ID", "--repo",
+             "example-org/example-repo"],
+            ["gh", "variable", "delete", "GCP_HOM_PROJECT_ID", "--repo",
+             "example-org/example-repo"]]
+        for cmd in refused:
+            with self.subTest(cmd=" ".join(cmd)):
+                self.assertIsNotNone(refusal("github_variables-remove", cmd))
+                # What removes is refused before any shape is looked at.
+                if "DELETE" in cmd or "delete" in cmd:
+                    self.assertIsNotNone(
+                        common.always_refused(cmd, "github_variables-remove"))
+
+    def test_refused_for_every_other_skill_and_without_a_skill(self):
+        for cmd in HOM_SECRET_REMOVES:
+            for skill in EVERY_SKILL + ["project-apply", "project-plan", "platform-apply",
+                                        "github_variables-set", "gcp_environment-create"]:
+                if skill == "github_variables-remove":
+                    continue
+                with self.subTest(skill=skill, cmd=" ".join(cmd)):
+                    self.assertEqual(common.always_refused(cmd, skill), "gh api DELETE")
+                    if skill is not None:
+                        self.assertIsNotNone(common.write_refusal(skill, cmd))
+            self.assertEqual(common.always_refused(cmd), "gh api DELETE")
             for other, cmds in ALLOWED.items():
                 if other == skill:
                     continue

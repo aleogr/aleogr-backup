@@ -1,0 +1,23 @@
+# environment=hom, GitHub refuses the second delete: the run stops there, names
+# the secret and never a word of GitHub's answer; the first is removed, the rest
+# untried. No secret of dev is named.
+CALLED ^gh secret list --repo example-org/example-repo --json name$
+CALLED ^gh api -i -X DELETE repos/example-org/example-repo/actions/secrets/GCP_HOM_PROJECT_ID$
+CALLED ^gh api -i -X DELETE repos/example-org/example-repo/actions/secrets/GCP_HOM_WIF_PROVIDER$
+NOT_CALLED ^gh api .*(GCP_HOM_CI_ACCOUNT|GCP_HOM_IMAGE_PATH)
+COUNT 2 ^gh secret list
+OUTPUT "status": "failed"
+OUTPUT "removed": \["GCP_HOM_PROJECT_ID"\]
+OUTPUT "GCP_HOM_PROJECT_ID": "removed"
+OUTPUT "GCP_HOM_WIF_PROVIDER": "failed"
+OUTPUT "GCP_HOM_CI_ACCOUNT": "removable"
+OUTPUT "GCP_HOM_IMAGE_PATH": "removable"
+OUTPUT ^GitHub refused to remove the secret GCP_HOM_WIF_PROVIDER; the secrets before it were removed and the rest were not\. 
+OUTPUT ^These secrets were removed: GCP_HOM_PROJECT_ID\.$
+NOT_CALLED ^gh api .*actions/secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)
+NOT_CALLED ^gh (secret (delete|remove|set)|variable|repo)
+NOT_CALLED ^gh api .*(variables|OTHER_TOKEN|DEPLOY_KEY)
+NOT_CALLED ^(sleep|git|go|curl) 
+NOT_CALLED ^(projects|services|iam|run|storage|artifacts) 
+OUTPUT_NOT GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)|OTHER_TOKEN|DEPLOY_KEY|HTTP|No Content|Resource not accessible|403
+RESULT_NOT GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)|OTHER_TOKEN|DEPLOY_KEY

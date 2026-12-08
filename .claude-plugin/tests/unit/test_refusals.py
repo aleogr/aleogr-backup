@@ -594,7 +594,10 @@ MORE_REMOVALS = [
         "gcloud", "sql", "databases", "delete", "demo_dev", "--instance=aleogr-shared",
         "--project=" + S, "--quiet"]),
 ] + [("github_variables-remove", ["gh", "api", "-i", "-X", "DELETE", SECRET_PATH + n])
-     for n in ("GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH")]
+     for n in ("GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH",
+               # Stage 6.3c: the four of hom, by the same shape (eight names, no other).
+               "GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
+               "GCP_HOM_IMAGE_PATH")]
 EVERY_REMOVAL = sorted(REMOVALS.items()) + MORE_REMOVALS
 REASONS = {
     "cloudflare_record-remove": "curl DELETE",
@@ -765,6 +768,11 @@ class TestTheRemovalsByAnotherSkill(unittest.TestCase):
         project = REMOVALS["gcp_environment-remove"]
         cases = [("github_variables-remove", "gh api DELETE", cmd) for cmd in (
             secret[:5] + [SECRET_PATH + "OTHER_TOKEN"],
+            # Stage 6.3c: a ninth name, beside the eight of dev and hom.
+            secret[:5] + [SECRET_PATH + "GCP_PRD_PROJECT_ID"],
+            secret[:5] + [SECRET_PATH + "GCP_HOM_REGION"],
+            secret[:5] + ["repos/example-org/example-repo/actions/variables/"
+                          "GCP_HOM_PROJECT_ID"],
             secret[:5] + ["repos/example-org/example-repo/actions/variables/GCP_PROJECT_ID"],
             secret[:5] + ["repos/example-org/example-repo"])]
         cases.append(("github_variables-remove", "gh ... delete",

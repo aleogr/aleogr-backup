@@ -144,18 +144,19 @@ REMOVE_ADDRESS_HOLDER = ("`component=%s` holds the project's address while the e
 REMOVE_WITH_SETTINGS = ("`remove=yes` takes the component `%s` out: give none of its settings "
                         "with it (%s).")
 REMOVE_NOT_DECLARED = "The declaration has no component `%s`: nothing to do."
-# remove=yes of the environment (stage 6.1c-2): `environment=dev remove=yes` and nothing
-# else. The answer names what left, and its last line is REMOVE_ENVIRONMENT_LINE.
+# remove=yes of the environment (stage 6.1c-2; `hom` since 6.3c): `environment=<dev|hom>
+# remove=yes` and nothing else. The answer names what left, and its last line is
+# REMOVE_ENVIRONMENT_LINE.
 REMOVE_ENVIRONMENT_ALONE = ("`remove=yes` takes the environment `%s` out: give no other "
                             "argument with it (%s).")
 REMOVE_ENVIRONMENT_NOT_DECLARED = "The declaration has no environment `%s`: nothing to do."
-# Stage 6.3a: `dev` is not taken out while `hom` is declared, and `hom` is not taken out by
-# this version (6.3c).
+# Stage 6.3a: `dev` is not taken out while `hom` is declared.
 REMOVE_DEV_BEFORE_HOM = "The environment hom is declared: dev is not taken out before it."
-REMOVE_HOM = "The environment hom cannot be taken out by this version."
 ENVIRONMENT_LEFT = "The environment `%s` left the declaration."
 ENVIRONMENT_LEFT_TENANTS = "The environment `%s` left the declaration, with its tenants: %s."
 COMPONENT_LOST = "The component `%s` lost %s."
+# Stage 6.3c: the commit project-promote wrote leaves with `hom`.
+VERSION_LEFT = "The version %s promoted to hom left with it."
 REMOVE_ENVIRONMENT_LINE = ("Nothing is removed in the cloud by this: /aleogr:project-apply "
                            "confirm=yes proposes the change, and after the merge shows what "
                            "it would remove.")
@@ -552,9 +553,7 @@ def check_args(args, data, defaults):
                 if others:
                     problems.append(REMOVE_ENVIRONMENT_ALONE
                                     % (args["environment"], _code(others)))
-                if args["environment"] == "hom":
-                    problems.append(REMOVE_HOM)
-                elif "hom" in _declared(data)[0]:
+                if args["environment"] == "dev" and "hom" in _declared(data)[0]:
                     problems.append(REMOVE_DEV_BEFORE_HOM)
         elif args["remove"] != "yes":
             problems.append(REMOVE_VALUE % args["remove"])
@@ -628,10 +627,14 @@ def removes_environment(args):
 
 def environment_left(old, new, environment):
     """The lines that name what left with the environment: its tenants, in the order they
-    were declared, and each component's keys, the components sorted by name."""
+    were declared, its version (only `hom` has one), and each component's keys, the
+    components sorted by name (none for `hom`: `dev` still uses them)."""
     names = PP.tenants(old, environment)
     lines = [ENVIRONMENT_LEFT_TENANTS % (environment, _code(names)) if names
              else ENVIRONMENT_LEFT % environment]
+    version = _declared(old)[1].get(environment)
+    if version:
+        lines.append(VERSION_LEFT % version[:7])
     after = dict((c["name"], c) for c in new.get("components", []))
     for c in old.get("components", []):
         gone = [k for k in ENVIRONMENT_KEYS if k in c and k not in after.get(c["name"], {})]
@@ -758,7 +761,14 @@ def build(args, data, defaults):
             c.pop("public", None)
 
     cloud_from_defaults = False
-    if removes_environment(args):
+    if removes_environment(args) and args["environment"] == "hom":
+        # `hom` goes, with its tenants and its version (stage 6.3c); the components keep
+        # their keys, which `dev` still uses, and `cloud` and `dev` stay as they are.
+        tenants, versions = _declared(out)
+        tenants.pop("hom", None)
+        versions.pop("hom", None)
+        out["environments"] = _environments((tenants, versions))
+    elif removes_environment(args):
         # The environment goes, with what every component has in it; `cloud` stays (it
         # holds the region and the root, which find the GCP project).
         out.pop("environments", None)
@@ -1005,7 +1015,7 @@ def run(args, ctx):
             # A component the declaration does not have: nothing to do, the file as it is.
             return ctx.result("unchanged", _outputs(data, []), cost=dict(COST),
                               lines=[REMOVE_NOT_DECLARED % comp])
-        if removes_environment(args) and (data is None or "environments" not in data):
+        if removes_environment(args) and args["environment"] not in _declared(data)[0]:
             # An environment the declaration does not have: nothing to do, the file as it is.
             return ctx.result("unchanged", _outputs(data, []), cost=dict(COST),
                               lines=[REMOVE_ENVIRONMENT_NOT_DECLARED % args["environment"]])
@@ -1032,8 +1042,9 @@ def run(args, ctx):
     for c in result.get("components", []):
         if c.get("public") is True and not before.get(c["name"], {}).get("public"):
             extra += ["", COMPONENT_PUBLIC_LINE % (c["name"], c["name"])]
-    if old is not None and "environments" in old and "environments" not in result:
-        extra += [""] + environment_left(old, result, "dev") + ["", REMOVE_ENVIRONMENT_LINE]
+    if old is not None and removes_environment(args):
+        extra += [""] + environment_left(old, result, args["environment"]) + \
+            ["", REMOVE_ENVIRONMENT_LINE]
     if old is None:
         status = "created"
         sentence = ("The declaration .aleogr/project.json was created, with these keys: %s."

@@ -27,6 +27,8 @@ skill = load_skill(PLUGIN, SKILL)
 
 ARGS = {"owner": "example-org", "name": "example-repo", "mode": "apply"}
 FOUR = ["GCP_PROJECT_ID", "GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH"]
+HOM = ["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
+       "GCP_HOM_IMAGE_PATH"]
 LIST = "gh secret list --repo example-org/example-repo --json name"
 
 
@@ -98,7 +100,12 @@ class TestArguments(unittest.TestCase):
                  ({"names": "OTHER_TOKEN"},
                   "names is not an argument of github_variables-remove."),
                  ({"kind": "variables"},
-                  "kind is not an argument of github_variables-remove.")]
+                  "kind is not an argument of github_variables-remove."),
+                 ({"environment": "prd"}, "environment is not valid: it must be dev or hom."),
+                 ({"environment": ""}, "environment is not valid: it must be dev or hom."),
+                 ({"environment": "HOM"}, "environment is not valid: it must be dev or hom."),
+                 ({"environment": "dev,hom"},
+                  "environment is not valid: it must be dev or hom.")]
         for over, sentence in cases:
             with self.subTest(over=over):
                 r, ctx = run({}, **over)
@@ -112,12 +119,66 @@ class TestArguments(unittest.TestCase):
         self.assertIs(skill.NAMES, common.CI_SECRET_NAMES)
 
 
+class TestTheEnvironment(unittest.TestCase):
+    """Stage 6.3c: environment=hom reads and removes hom's four and never names dev's;
+    with no environment every call, output and sentence is dev's, as before."""
+
+    def test_hom_removes_its_four_and_never_names_dev_s(self):
+        answers = {LIST: [names("OTHER_TOKEN", *(FOUR + HOM)), names("OTHER_TOKEN", *FOUR)]}
+        answers.update((delete(n), [NO_CONTENT]) for n in HOM)
+        r, ctx = run(answers, environment="hom")
+        self.assertEqual(ctx.ran, [LIST] + [delete(n) for n in HOM] + [LIST])
+        self.assertEqual(ctx.writes, [delete(n) for n in HOM])
+        self.assertEqual(r.status, "removed")
+        self.assertEqual(out(r), {"secrets": dict((n, "removed") for n in HOM),
+                                  "removed": HOM})
+        text = text_of(r)
+        for name in FOUR:
+            self.assertNotIn(name, text)
+            self.assertNotIn(delete(name), ctx.ran)
+        self.assertNotIn("OTHER_TOKEN", text)
+
+    def test_hom_never_names_dev_s_in_any_state(self):
+        cases = [
+            ({LIST: [names(*FOUR)]}, "plan"),
+            ({LIST: [names(*FOUR)]}, "apply"),
+            ({LIST: [names(*(FOUR + HOM[:2]))]}, "plan"),
+            ({LIST: [names(*(FOUR + HOM)), names(*(FOUR + HOM))],
+              delete(HOM[0]): [FORBIDDEN]}, "apply"),
+            ({LIST: [names(*(FOUR + HOM[:1])), FORBIDDEN],
+              delete(HOM[0]): [NO_CONTENT]}, "apply")]
+        for answers, mode in cases:
+            with self.subTest(answers=sorted(answers), mode=mode):
+                r, ctx = run(answers, environment="hom", mode=mode)
+                text = text_of(r)
+                for name in FOUR:
+                    self.assertNotIn(name, text)
+                    self.assertNotIn(delete(name), ctx.ran)
+                self.assertEqual(sorted(out(r)["secrets"]), sorted(HOM))
+
+    def test_no_environment_is_dev_as_before(self):
+        answers = {LIST: [names("OTHER_TOKEN", *(FOUR + HOM)), names("OTHER_TOKEN", *HOM)]}
+        answers.update((delete(n), [NO_CONTENT]) for n in FOUR)
+        r, ctx = run(answers)
+        r2, ctx2 = run(answers, environment="dev")
+        self.assertEqual(ctx.ran, [LIST] + [delete(n) for n in FOUR] + [LIST])
+        self.assertEqual(ctx2.ran, ctx.ran)
+        self.assertEqual(text_of(r2), text_of(r))
+        self.assertEqual(r.block, r2.block)
+        self.assertEqual(r.lines, ["These secrets were removed: GCP_PROJECT_ID, "
+                                   "GCP_WIF_PROVIDER, GCP_CI_ACCOUNT, GCP_IMAGE_PATH."])
+        for name in HOM:
+            self.assertNotIn(name, text_of(r))
+        self.assertEqual(list(skill.names_of({})), FOUR)
+        self.assertEqual(list(skill.names_of({"environment": "hom"})), HOM)
+
+
 class TestGoldenCommands(unittest.TestCase):
     def test_the_read_and_the_delete(self):
         full = "example-org/example-repo"
         self.assertEqual(" ".join(skill.list_command(full)), LIST)
         self.assertIsNone(common.read_refusal(skill.list_command(full)))
-        for name in FOUR:
+        for name in FOUR + HOM:
             cmd = skill.delete_command(full, name)
             self.assertEqual(" ".join(cmd), delete(name))
             self.assertIsNone(common.write_refusal(SKILL, cmd, root=ROOT))
@@ -296,8 +357,9 @@ class TestTheSkillFile(unittest.TestCase):
                       'github_variables-remove <arguments>', text)
         self.assertIn('"action": "variables-remove"', text)
         self.assertNotIn("variables-set", text)
-        for name in FOUR:
+        for name in FOUR + HOM:
             self.assertIn(name, text)
+        self.assertIn("`environment=<dev\\|hom>`", text)
         self.assertEqual((skill.FAMILY, skill.PROVIDER, skill.ACTION),
                          ("repo", "github", "variables-remove"))
 

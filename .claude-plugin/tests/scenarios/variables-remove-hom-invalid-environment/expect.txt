@@ -1,0 +1,9 @@
+# A value of environment that is neither dev nor hom: failed with one sentence,
+# before any command.
+NOT_CALLED .
+OUTPUT "status": "failed"
+OUTPUT ^environment is not valid: it must be dev or hom\.$
+OUTPUT "secrets": null
+OUTPUT "removed": \[\]
+OUTPUT_NOT GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)|GCP_HOM_
+RESULT_NOT GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)|GCP_HOM_

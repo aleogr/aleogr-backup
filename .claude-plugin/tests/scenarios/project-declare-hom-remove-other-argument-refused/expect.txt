@@ -1,0 +1,8 @@
+# Stage 6.3c: the removal of hom takes no other argument beside the two, as dev's: it is
+# refused, and the declaration is unchanged.
+OUTPUT "status": "failed"
+OUTPUT ^.remove=yes. takes the environment .hom. out: give no other argument with it \(.cloudRoot.\)\.$
+OUTPUT "changes": \[\]
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \}, "hom": \{ "tenants": \["globex", "initech"\] \} \}$
+FILE_NOT .aleogr/project.json "root"
+NOT_CALLED .

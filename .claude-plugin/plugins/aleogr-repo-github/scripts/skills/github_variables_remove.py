@@ -1,13 +1,18 @@
 """github_variables-remove: removes the four Actions secrets this tooling sets in a
-repository (mode=apply), or says which a run would remove (mode=plan, the default).
+repository for one environment (mode=apply), or says which a run would remove (mode=plan,
+the default).
 
 The rules are this module's, pinned by its unit tests
 (tests/unit/test_github_variables_remove.py) and its scenarios (variables-remove-*).
 
 1. `owner` and `name` are a repository's, by the rules of every skill of this plugin;
-   no other argument but `mode`. The secrets are never given: they are always the four
-   of common.CI_SECRET_NAMES (GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_CI_ACCOUNT,
-   GCP_IMAGE_PATH), in that order.
+   no other argument but `mode` and `environment` (`dev`, the default, or `hom`; stage
+   6.3c). The secrets are never given: they are always the four of
+   common.ci_secret_names(environment), in that order: dev's are common.CI_SECRET_NAMES
+   (GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_CI_ACCOUNT, GCP_IMAGE_PATH), hom's the same
+   words after GCP_HOM_. The four of the other environment are never named in a call,
+   an output or a sentence: to this run they are secrets like any other. With no
+   `environment`, every call, output and sentence is that of dev, as before 6.3c.
 2. One read, `gh secret list --repo <owner>/<name> --json name` (its failures as
    github_variables-set's): each of the four is `removable` (listed) or `absent`. Any
    other secret of the repository is not named, not counted and never removed.
@@ -57,8 +62,9 @@ def _shared():
 G = _shared()
 common = G.common
 
-NAMES = common.CI_SECRET_NAMES
-ARGUMENTS = ("owner", "name", "mode")
+NAMES = common.CI_SECRET_NAMES  # dev's, the default
+ENVIRONMENTS = ("dev", "hom")
+ARGUMENTS = ("owner", "name", "mode", "environment")
 
 # The states of a secret.
 REMOVABLE, ABSENT, REMOVED, FAILED = "removable", "absent", "removed", "failed"
@@ -101,7 +107,17 @@ def validate(args):
     problem = G.owner_name_problem(args)
     if problem:
         return problem
-    return G.mode_problem(args)
+    problem = G.mode_problem(args)
+    if problem:
+        return problem
+    if "environment" in args and args["environment"] not in ENVIRONMENTS:
+        return "environment is not valid: it must be dev or hom."
+    return None
+
+
+def names_of(args):
+    """The four secrets of the environment given (dev when none is), in order."""
+    return common.ci_secret_names(args.get("environment") or "dev")
 
 
 def list_command(full):
@@ -133,13 +149,13 @@ def read_names(reader, full):
     return [x["name"] for x in listed], None
 
 
-def states_of(listed):
+def states_of(listed, names=NAMES):
     """{name: removable or absent} of the four, in their order."""
-    return dict((n, REMOVABLE if n in listed else ABSENT) for n in NAMES)
+    return dict((n, REMOVABLE if n in listed else ABSENT) for n in names)
 
 
-def _names(states, word):
-    return [n for n in NAMES if states[n] == word]
+def _names(states, word, names=NAMES):
+    return [n for n in names if states[n] == word]
 
 
 def run(args, ctx):
@@ -147,35 +163,36 @@ def run(args, ctx):
     if problem:
         return ctx.failed(problem, outputs(), cost=G.NO_COST)
     full = "%s/%s" % (args["owner"], args["name"])
+    names = names_of(args)
     # The write of every secret, checked against the allowlist in both modes.
-    for name in NAMES:
+    for name in names:
         if common.write_refusal(SKILL, delete_command(full, name), root=ctx.root):
             return ctx.failed(UNUSABLE % name, outputs(), cost=G.NO_COST)
     reader = G.Reader(ctx)
     listed, failure = read_names(reader, full)
     if failure:
         return ctx.result("failed", outputs(), cost=G.NO_COST, lines=failure)
-    states = states_of(listed)
+    states = states_of(listed, names)
     resources = [G.repository_resource(args["owner"], args["name"])]
-    removable, absent = _names(states, REMOVABLE), _names(states, ABSENT)
+    removable, absent = _names(states, REMOVABLE, names), _names(states, ABSENT, names)
 
     if not removable:
         return ctx.result("unchanged", outputs(states), resources=resources, cost=G.NO_COST,
-                          lines=[NONE_LINE % ", ".join(NAMES)] + reader.notes)
+                          lines=[NONE_LINE % ", ".join(names)] + reader.notes)
     if args.get("mode") != "apply":
         lines = [WOULD % ", ".join(removable)]
         if absent:
             lines.append(ABSENT_LINE % ", ".join(absent))
         return ctx.result("would-remove", outputs(states), resources=resources,
                           cost=G.NO_COST, lines=lines + reader.notes)
-    return apply(ctx, reader, full, states, resources)
+    return apply(ctx, reader, full, states, resources, names)
 
 
-def apply(ctx, reader, full, states, resources):
+def apply(ctx, reader, full, states, resources, names=NAMES):
     """Step 3: one delete per removable secret, in order, stopping at the first GitHub
     refuses; then the list again, which decides."""
-    removable = _names(states, REMOVABLE)
-    was_absent = _names(states, ABSENT)
+    removable = _names(states, REMOVABLE, names)
+    was_absent = _names(states, ABSENT, names)
     deleted, refused = [], None
     for name in removable:
         c = reader.write(delete_command(full, name))
@@ -224,7 +241,7 @@ def apply(ctx, reader, full, states, resources):
         pending.append(G.pending_item("secrets", HOW_PLAN))
     if was_absent:
         lines.append(ABSENT_LINE % ", ".join(was_absent))
-    left = [n for n in NAMES if n in after]
+    left = [n for n in names if n in after]
     if left:
         status = "failed"
     elif removed:

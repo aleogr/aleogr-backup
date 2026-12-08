@@ -897,13 +897,6 @@ class TestHom(Folder):
         self.assertEqual(skill.REMOVE_DEV_BEFORE_HOM,
                          "The environment hom is declared: dev is not taken out before it.")
 
-    # environment=hom remove=yes
-    def test_hom_cannot_be_taken_out(self):
-        for d in (hom_decl(), decl([WEB], environments=True)):
-            self.put(d)
-            self.failed(skill.REMOVE_HOM, environment="hom", remove="yes")
-        self.assertEqual(skill.REMOVE_HOM,
-                         "The environment hom cannot be taken out by this version.")
 
     # a component's remove=yes, address, public, database
     def test_a_component_s_keys_hold_for_both_environments(self):
@@ -926,6 +919,134 @@ class TestHom(Folder):
         self.assertEqual(list(out["environments"]), ["dev", "hom"])
         self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, '
                       '"hom": { "tenants": ["globex"] } }\n', skill.canonical_text(out))
+
+
+# ---------------------------------------------------------------------------
+# Stage 6.3c: `environment=hom remove=yes`
+
+KEPT = [dict(WEB, name="api", path="services/api", database=True),
+        dict(WEB, address="project", public=True)]
+
+
+class TestHomRemoval(Folder):
+    """`environment=hom remove=yes` takes `hom` out, with its tenants and its version, and
+    nothing else."""
+
+    def dev_alone(self):
+        d = decl(copy.deepcopy(KEPT), environments=True)
+        d["environments"] = {"dev": {"tenants": ["acme"]}}
+        return skill.canonical_text(skill.canonical(d))
+
+    def with_hom(self, tenants=None, version=None):
+        d = json.loads(self.dev_alone())
+        d["environments"]["hom"] = {"tenants": tenants} if tenants else {}
+        if version:
+            d["environments"]["hom"]["version"] = version
+        return self.put(skill.canonical_text(skill.canonical(d)))
+
+    def removed(self):
+        r, ctx = self.run_skill(environment="hom", remove="yes")
+        self.assertEqual(r.status, "updated", r.lines)
+        self.assertEqual(r.block["outputs"]["changes"], ["environments.hom"])
+        self.assertEqual(len(ctx.files), 1)
+        return r
+
+    def test_the_sentences(self):
+        self.assertEqual(skill.ENVIRONMENT_LEFT_TENANTS % ("hom", "`globex`"),
+                         "The environment `hom` left the declaration, with its tenants: "
+                         "`globex`.")
+        self.assertEqual(skill.ENVIRONMENT_LEFT % "hom",
+                         "The environment `hom` left the declaration.")
+        self.assertEqual(skill.VERSION_LEFT % COMMIT[:7],
+                         "The version aaaaaaa promoted to hom left with it.")
+        self.assertEqual(skill.REMOVE_ENVIRONMENT_LINE,
+                         "Nothing is removed in the cloud by this: /aleogr:project-apply "
+                         "confirm=yes proposes the change, and after the merge shows what "
+                         "it would remove.")
+        self.assertFalse(hasattr(skill, "REMOVE_HOM"))
+
+    def test_the_answer_with_tenants(self):
+        self.with_hom(["globex", "initech"])
+        r = self.removed()
+        tail = r.lines[r.lines.index("```", 3) + 1:]
+        self.assertEqual(tail, ["", "The environment `hom` left the declaration, with its "
+                                "tenants: `globex`, `initech`.", "",
+                                skill.REMOVE_ENVIRONMENT_LINE])
+
+    def test_the_answer_with_a_version(self):
+        self.with_hom(version=COMMIT)
+        r = self.removed()
+        tail = r.lines[r.lines.index("```", 3) + 1:]
+        self.assertEqual(tail, ["", "The environment `hom` left the declaration.",
+                                "The version aaaaaaa promoted to hom left with it.", "",
+                                skill.REMOVE_ENVIRONMENT_LINE])
+        self.with_hom(["globex"], COMMIT)
+        r = self.removed()
+        tail = r.lines[r.lines.index("```", 3) + 1:]
+        self.assertEqual(tail, ["", "The environment `hom` left the declaration, with its "
+                                "tenants: `globex`.",
+                                "The version aaaaaaa promoted to hom left with it.", "",
+                                skill.REMOVE_ENVIRONMENT_LINE])
+
+    def test_the_components_keep_their_keys(self):
+        self.with_hom(["globex"], COMMIT)
+        self.removed()
+        d = json.loads(self.content())
+        self.assertEqual(d["components"], KEPT)
+        self.assertEqual(d["cloud"], {"provider": "gcp", "region": "us-central1"})
+        self.assertEqual(d["environments"], {"dev": {"tenants": ["acme"]}})
+
+    def test_the_file_with_dev_alone_is_the_file_before_hom(self):
+        before = self.dev_alone()
+        self.put(before)
+        self.run_skill(environment="hom")
+        self.run_skill(environment="hom", tenant="globex")
+        self.assertNotEqual(self.content(), before)
+        self.removed()
+        self.assertEqual(self.content(), before)
+        for tenants, version in ((None, None), (["globex"], None), (None, COMMIT),
+                                 (["globex", "initech"], COMMIT)):
+            with self.subTest(tenants=tenants, version=version):
+                self.with_hom(tenants, version)
+                self.removed()
+                self.assertEqual(self.content(), before)
+
+    def test_the_root_and_the_notes_stay(self):
+        d = json.loads(self.dev_alone())
+        d["cloud"]["root"] = "tst"
+        d["notes"] = "kept"
+        before = skill.canonical_text(skill.canonical(d))
+        d["environments"]["hom"] = {"tenants": ["globex"]}
+        self.put(skill.canonical_text(skill.canonical(d)))
+        self.removed()
+        self.assertEqual(self.content(), before)
+
+    def test_hom_not_declared_is_nothing_to_do(self):
+        for text in (self.dev_alone(), json.dumps(decl([WEB]), indent=2) + "\n"):
+            with self.subTest(text=text[-40:]):
+                self.put(text)
+                r, ctx = self.run_skill(environment="hom", remove="yes")
+                self.assertEqual((r.status, ctx.files), ("unchanged", []))
+                self.assertEqual(r.lines, [skill.REMOVE_ENVIRONMENT_NOT_DECLARED % "hom"])
+                self.assertEqual(r.lines, ["The declaration has no environment `hom`: "
+                                           "nothing to do."])
+                self.assertEqual(self.content(), text)
+
+    def test_another_argument_is_refused(self):
+        self.with_hom(["globex"])
+        self.failed(skill.REMOVE_ENVIRONMENT_ALONE % ("hom", "`cloudRoot`"),
+                    environment="hom", remove="yes", cloudRoot="tst")
+        self.failed(skill.REMOVE_VALUE % "no", environment="hom", remove="no")
+
+    def test_dev_after_hom_left(self):
+        self.with_hom(["globex"], COMMIT)
+        self.failed(skill.REMOVE_DEV_BEFORE_HOM, environment="dev", remove="yes")
+        self.removed()
+        r, _ = self.run_skill(environment="dev", remove="yes")
+        self.assertEqual(r.status, "updated", r.lines)
+        self.assertEqual(r.block["outputs"]["changes"],
+                         ["components.api", "components.web", "environments.dev"])
+        self.assertNotIn("environments", json.loads(self.content()))
 
 
 if __name__ == "__main__":

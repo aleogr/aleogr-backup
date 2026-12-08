@@ -20,8 +20,9 @@
     }
   },
   "components": [
-    { "name": "web", "stack": "go", "path": "web", "version": "1.27", "address": "project" }
+    { "name": "api", "stack": "go", "path": "services/api", "version": "1.27", "database": true },
+    { "name": "web", "stack": "go", "path": "web", "version": "1.27", "address": "project", "public": true }
   ],
   "cloud": { "provider": "gcp", "region": "us-central1" },
-  "environments": { "dev": {}, "hom": {} }
+  "environments": { "dev": { "tenants": ["acme"] }, "hom": { "tenants": ["globex", "initech"] } }
 }

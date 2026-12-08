@@ -1,0 +1,9 @@
+# Stage 6.3c: a declaration with dev and no hom (hom never declared, or already taken out):
+# nothing to do, the file as it was.
+OUTPUT "status": "unchanged"
+OUTPUT ^The declaration has no environment .hom.: nothing to do\.$
+OUTPUT_NOT Nothing is removed in the cloud
+OUTPUT "changes": \[\]
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \} \}$
+FILE_NOT .aleogr/project.json hom
+NOT_CALLED .
