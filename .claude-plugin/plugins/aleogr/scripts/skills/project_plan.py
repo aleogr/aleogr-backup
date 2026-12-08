@@ -1987,8 +1987,9 @@ def environment_out_when(r, environment=TAKEN_OUT):
     repository's copy has environments, None otherwise.
 
     Stage 6.3c, `environment` that is not dev (hom): None when it is declared or the
-    declaration has no `cloud`, PROPOSED only when the repository's copy declares it,
-    and otherwise the same rule."""
+    declaration has no `cloud`, PROPOSED only when the repository's copy declares it
+    and the change is proposed here or in an open pull request (never for a folder that
+    needs attention), and otherwise the same rule."""
     d = r.decl
     if environment == TAKEN_OUT:
         if not environment_out(d):
@@ -2000,7 +2001,11 @@ def environment_out_when(r, environment=TAKEN_OUT):
         copied = environment in (r.repository_environments or [])
     if counts_in_repository(r):
         return MERGED
-    if declaration_row(r)[2] in ("propose", "merge it", "fix the folder") and copied:
+    # A folder that needs attention (another branch, a change of its own) says nothing
+    # of hom: a branch older than hom's declaration is not a change that takes it out.
+    held = ("propose", "merge it", "fix the folder") if environment == TAKEN_OUT \
+        else ("propose", "merge it")
+    if declaration_row(r)[2] in held and copied:
         return PROPOSED
     return None
 
