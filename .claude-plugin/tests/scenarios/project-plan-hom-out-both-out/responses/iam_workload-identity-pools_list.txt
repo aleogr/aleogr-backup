@@ -1,0 +1,7 @@
+[
+  {
+    "name": "projects/123456789012/locations/global/workloadIdentityPools/github",
+    "displayName": "GitHub",
+    "state": "ACTIVE"
+  }
+]

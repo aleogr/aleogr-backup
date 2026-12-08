@@ -1,0 +1,12 @@
+# Stage 6.3c: hom is no longer declared and its GCP project is found, but a read of the
+# project's check fails (the image repositories cannot be listed). A failed read is never
+# "nothing there": the plan ends failed with the skill's sentence after `In hom:`, the
+# item `environment hom`, and proposes nothing of hom, not even what the other reads
+# found; dev's rows are not printed either.
+CALLED ^artifacts repositories list --project=aleogr-hom-demo-ab12 --location=all --format=json$
+OUTPUT ^In hom: The image repositories of the GCP project aleogr-hom-demo-ab12 could not be read
+OUTPUT "status": "failed"
+OUTPUT "item": "environment hom"
+AT_MOST 1 ^gh secret list
+OUTPUT_NOT ^\||This plan removes|"removes"|"removal"|"environments"|taken out|PERMISSION_DENIED|owner@example\.com
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)

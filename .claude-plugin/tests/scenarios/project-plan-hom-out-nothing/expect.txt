@@ -1,0 +1,21 @@
+# Stage 6.3c: dev is declared and as declared, hom is not declared and no GCP project
+# carries its labels. The plan makes exactly one read more than before 6.3c, step 9 of
+# hom by its labels, answered with nothing, and prints what it printed then: no row, no
+# key and no line of hom, nothing to do. Nothing more is read of hom (not even the names
+# of its secrets).
+CALLED ^projects list --filter=labels\.aleogr-project=demo AND labels\.aleogr-environment=dev --format=value\(projectId\)$
+CALLED ^projects list --filter=labels\.aleogr-project=demo AND labels\.aleogr-environment=hom --format=value\(projectId\)$
+AT_MOST 1 labels\.aleogr-environment=hom
+ORDER ^iap settings get >> labels\.aleogr-environment=hom
+ORDER labels\.aleogr-environment=hom >> ^gh api repos/example-org/demo/contents/\.github/workflows/ci\.yml
+AT_MOST 1 ^gh secret list
+NOT_CALLED aleogr-hom-|demo_hom|-hom\.aleogr
+OUTPUT ^\| environment dev \| exists \| none \|$
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT ^nothing to do$
+OUTPUT "environment": \{ "name": "dev", "projectId": "aleogr-dev-demo-ab12" \}
+OUTPUT "repositoryEnvironments": \["dev"\]
+OUTPUT "status": "unchanged"
+OUTPUT "pending": \[\]
+OUTPUT_NOT hom|"environments"|"removes"|"removal"|"closes"|"notDeclared"|taken out|This plan removes|^In 
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)

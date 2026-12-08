@@ -1,0 +1,10 @@
+{
+  "bindings": [
+    { "members": ["serviceAccount:other-web@aleogr-dev-other-cd34.iam.gserviceaccount.com"], "role": "roles/cloudsql.client" },
+    { "members": ["serviceAccount:other-web@aleogr-dev-other-cd34.iam.gserviceaccount.com"], "role": "roles/cloudsql.instanceUser" },
+    { "members": ["serviceAccount:demo-ci@aleogr-hom-demo-ab12.iam.gserviceaccount.com"], "role": "roles/storage.objectViewer" },
+    { "members": ["user:owner@example.com"], "role": "roles/owner" }
+  ],
+  "etag": "BwYxxxxxxxx=",
+  "version": 1
+}

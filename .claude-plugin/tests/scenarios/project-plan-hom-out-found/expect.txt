@@ -1,0 +1,55 @@
+# Stage 6.3c: dev is declared and as declared; hom is no longer declared (project-declare
+# environment=hom remove=yes, merged), and its GCP project is found by its own labels
+# with everything of it still there: a mapping and two DNS records naming hom, the roles
+# and the database user of web on the shared platform, the database demo_hom (the
+# instance runs), the four CI secrets of hom, and the project itself, whose check finds
+# nothing but the tooling's. One row after dev's, one name: the plan removes all of it
+# under confirmRemove=env:hom,demo_hom, in 6.1c-2's sentences with hom for dev. It only
+# reads.
+# dev's reads first, then the one read of hom by its labels, then the removal's reads,
+# each in the GCP project of hom.
+ORDER labels\.aleogr-environment=dev >> labels\.aleogr-environment=hom
+ORDER ^iap settings get >> labels\.aleogr-environment=hom
+CALLED ^beta run domain-mappings list --region=us-central1 --project=aleogr-hom-demo-ab12 --format=json$
+CALLED ^beta run domain-mappings describe --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12
+CALLED ^run services list --region=us-central1 --project=aleogr-hom-demo-ab12 --format=json$
+CALLED ^iam service-accounts list --project=aleogr-hom-demo-ab12 --format=json$
+CALLED ^run services describe demo-web --project=aleogr-hom-demo-ab12
+CALLED ^sql users list --instance=aleogr-shared --project=aleogr-shared-ab12 --format=json$
+CALLED ^sql databases list --instance=aleogr-shared --project=aleogr-shared-ab12
+CALLED ^artifacts repositories list --project=aleogr-hom-demo-ab12 --location=all --format=json$
+CALLED ^iam workload-identity-pools list --location=global --project=aleogr-hom-demo-ab12 --format=json$
+ORDER labels\.aleogr-environment=hom >> ^beta run domain-mappings list --region=us-central1 --project=aleogr-hom-demo-ab12
+# The names of the secrets are read twice: dev's step 14 compares its own four names, and the removal
+# of hom reads its four (github_variables-remove environment=hom).
+COUNT 2 ^gh secret list --repo example-org/demo --json name$
+AT_MOST 2 ^gh secret list
+# Nothing of the removal of hom reads the GCP project of dev: dev's own reads only.
+AT_MOST 25 aleogr-dev-demo-ab12
+NOT_CALLED --domain=demo(-api)?-dev\.|dns_records\?name=demo(-api)?-dev\.
+# Nothing is made in hom: no registry, identity, login or deploy read of it.
+NOT_CALLED ^artifacts repositories describe demo --location=us-central1 --project=aleogr-hom-demo-ab12
+NOT_CALLED ^iam workload-identity-pools (describe|providers describe) .*aleogr-hom-demo-ab12
+NOT_CALLED ^iap settings get .*aleogr-hom-demo-ab12
+OUTPUT ^\| environment dev \| exists \| none \|$
+OUTPUT ^\| ci secrets \| as declared \| none \|$
+OUTPUT ^\| environment hom \| taken out \| remove \|$
+OUTPUT ^In hom:$
+OUTPUT ^This plan removes the environment hom: its addresses \(demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\), the database access of web, the CI secrets of the repository and the GCP project aleogr-hom-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:hom,demo_hom\.$
+OUTPUT ^This plan removes the database demo_hom, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:hom,demo_hom\.$
+OUTPUT ^Google keeps a deleted GCP project for 30 days\.$
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "removes": \["env:hom", "demo_hom"\]$
+OUTPUT "environments": \{ "hom": \{ "declared": false, "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}, "removes": \["env:hom", "demo_hom"\], "removal": \{ "pieces": \{\}, "database": "demo_hom", "start": false, "environment": \{ "name": "hom", "hosts": \["demo-api-hom\.aleogr\.dev", "demo-hom\.aleogr\.dev"\], "pieces": \{ "web": \["roles", "user"\] \}, "secrets": \["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT", "GCP_HOM_IMAGE_PATH"\], "project": "removable" \} \}, "notDeclared": \[\{ "host": "demo-api-hom\.aleogr\.dev", "mapping": false, "record": "CNAME", "removal": "removable" \}, \{ "host": "demo-hom\.aleogr\.dev", "mapping": true, "record": "CNAME", "removal": "removable" \}\], "closes": \[\] \} \}
+# dev's own block is today's: its environment, and nothing of hom in its keys.
+OUTPUT "environment": \{ "name": "dev", "projectId": "aleogr-dev-demo-ab12" \}
+OUTPUT "repositoryEnvironments": \["dev"\]
+OUTPUT "status": "would-update"
+OUTPUT "pending": \[\]
+# No version line (hom is not declared), and no row of what hom held.
+OUTPUT_NOT ^Version:|^\| (apis|registry|ci identity|services|addresses|database|ci secrets|removals) hom \||^In dev:
+OUTPUT_NOT GCP_PROJECT_ID", "GCP_WIF|env:dev|demo_dev|demo-dev\.aleogr|stays|needs attention
+# A plan never removes, starts or changes anything, and the block holds no account, e-mail,
+# shared project id, bucket name or secret's value.
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+RESULT_NOT aleogr-shared-ab12|aleogr-copies|demo-web@|demo-api@|\.iam"|fixture-key

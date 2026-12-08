@@ -1,0 +1,1 @@
+ERROR: (gcloud.artifacts.repositories.list) PERMISSION_DENIED: caller owner@example.com lacks artifactregistry.repositories.list

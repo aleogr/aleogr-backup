@@ -6,6 +6,8 @@
 # plan made between the create and the last change breaks the run. Two plans: the first and the last.
 # The fake answers every search by labels after the enable with an error: the last plan reads the
 # project created in this run by its id (project-plan projectId=), never by a search that can lag.
+# (Stage 6.3c: each plan also makes the one read of hom, not declared, by its labels; after the
+# enable the fake answers it with nothing found.)
 CALLED ^resource-manager folders list --folder=333333333333 .*displayName=dev
 CALLED ^projects create aleogr-dev-demo-[a-z0-9]{4} .*--folder=444444444444
 NOT_CALLED aleogr-dev-demo-ab12

@@ -1,0 +1,13 @@
+# Stage 6.3c: hom is no longer declared, and the GCP project that carries its labels is
+# not named as the tooling names one (aleogr-hom-demo-<random>): someone else's project,
+# labelled by hand. Nothing of it is read past step 9 or proposed for removal: the plan
+# ends with 6.1c-2's sentence said of hom, the item `environment hom`, as it does for dev.
+CALLED ^projects list --filter=labels\.aleogr-project=demo AND labels\.aleogr-environment=hom
+CALLED ^projects describe demo-hom-other-x1 --format=json$
+NOT_CALLED ^(beta run|run services|iam|artifacts|storage) .*demo-hom-other-x1
+AT_MOST 1 ^gh secret list
+OUTPUT ^In hom: The GCP project that carries the labels of the environment hom of demo is not named as this tooling names it \(aleogr-hom-demo-<random>\): nothing of it is read or removed\.$
+OUTPUT "status": "failed"
+OUTPUT "item": "environment hom"
+OUTPUT_NOT ^\||This plan removes|"removes"|"removal"|"environments"|taken out
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
