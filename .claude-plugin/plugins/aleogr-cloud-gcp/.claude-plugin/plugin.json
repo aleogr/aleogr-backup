@@ -1,6 +1,6 @@
 {
   "name": "aleogr-cloud-gcp",
-  "version": "0.17.4",
+  "version": "0.17.5",
   "description": "Google Cloud family: project environments, APIs, budget alerts, the CI identity bound to the deploy workflow, the login of the organization, the secret that holds the platform's DNS key (never its value), the Cloud Run services of a project's components, each behind the login unless its component is declared public and its opening confirmed, the settings each is given, who may get in to them (one person let in, or taken off), every service of the project listed, with the accounts a component no longer declared left behind, the service and the account of a component no longer declared removed only when they are exactly the tooling's (a database component's account only once its database user is gone), and the domain mappings that give a component, and each tenant of a project, its address: read, listed, created when a host has none, removed only when it reaches a service of the project, never changed; and the GCP project of an environment taken out of the declaration, deleted whole only when a fixed list of reads finds nothing in it that the tooling did not make and no account of it holds a role on the shared platform, never the shared project.",
   "author": { "name": "aleogr" }
 }

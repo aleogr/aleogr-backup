@@ -1,6 +1,6 @@
 {
   "name": "aleogr-repo-github",
-  "version": "0.12.0",
-  "description": "GitHub family: repositories, their settings, branch protection, the checkout that sends the first content (the declaration, and the project's settings file of Claude Code), the pull requests that propose changes, the CI file with its deploy jobs (those of hom only for the commit promoted to it, run only by the merge of the promotion), the read of a promotion (the folder's head, the latest CI run on a push to the default branch, the components declared at a commit and the files changed since), and the Actions variables and secrets they read; the four CI secrets the tooling sets are removed when the project's environment is taken out, and no other.",
+  "version": "0.13.0",
+  "description": "GitHub family: repositories, their settings, branch protection, the checkout that sends the first content (the declaration, and the project's settings file of Claude Code), the pull requests that propose changes, the CI file with its deploy jobs (those of hom only for the commit promoted to it, run only by the merge of the promotion), the read of a promotion (the folder's head, the latest CI run on a push to the default branch, the components declared at a commit and the files changed since), and the Actions variables and secrets they read; the four CI secrets the tooling sets for an environment (dev, or hom: GCP_HOM_*) are removed when that environment is taken out, and no other.",
   "author": { "name": "aleogr" }
 }
