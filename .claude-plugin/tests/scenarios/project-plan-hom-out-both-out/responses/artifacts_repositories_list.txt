@@ -1,0 +1,13 @@
+[
+  {
+    "name": "projects/aleogr-dev-demo-ab12/locations/us-central1/repositories/demo",
+    "format": "DOCKER",
+    "mode": "STANDARD_REPOSITORY",
+    "labels": {
+      "aleogr-project": "demo",
+      "aleogr-environment": "dev"
+    },
+    "createTime": "2026-11-20T12:00:00.000000Z",
+    "sizeBytes": "1024"
+  }
+]

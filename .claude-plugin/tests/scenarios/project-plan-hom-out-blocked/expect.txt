@@ -1,0 +1,16 @@
+# Stage 6.3c: hom is no longer declared and its GCP project is found, but its check finds
+# an account the tooling did not make. Nothing else of hom is left outside the project
+# (no address, no database access, none of the four CI secrets of hom), so the plan
+# removes nothing: the row is the owner's to fix by hand, with the skill's sentence, and
+# the project is never deleted.
+CALLED ^iam service-accounts list --project=aleogr-hom-demo-ab12 --format=json$
+OUTPUT ^\| environment hom \| taken out \| fix by hand \|$
+OUTPUT ^In hom:$
+OUTPUT ^The GCP project aleogr-hom-demo-ab12 is not removed and needs attention:$
+OUTPUT ^The GCP project holds the account reports, which the tooling did not make\.$
+OUTPUT ^1 item has an action other than none: it is the owner's to do \(environment hom\), not project-apply's\.$
+OUTPUT "item": "environment hom", "reason": "manual", "how": "look at what the plan names of the environment hom: the tooling never changes or removes what it did not make"
+OUTPUT "environments": \{ "hom": \{ "declared": false, "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}, "removes": \[\], "removal": null, "notDeclared": \[\], "closes": \[\] \} \}
+OUTPUT_NOT This plan removes|confirmRemove|"removes": \["env|Google keeps
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+OUTPUT "status": "pending"

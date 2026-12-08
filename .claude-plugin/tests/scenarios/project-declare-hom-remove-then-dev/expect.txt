@@ -1,0 +1,15 @@
+# Stage 6.3c: once hom left the declaration (this folder is the file
+# project-declare-hom-remove-with-tenants writes), environment=dev remove=yes is accepted
+# as in stage 6.1c-2: dev leaves with its tenants, and the components lose address,
+# public and database.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: components\.api, components\.web, environments\.dev\.$
+OUTPUT ^The environment .dev. left the declaration, with its tenants: .acme.\.$
+OUTPUT ^The component .api. lost .database.\.$
+OUTPUT ^The component .web. lost .address., .public.\.$
+OUTPUT_NOT hom is declared
+OUTPUT ^Nothing is removed in the cloud by this: /aleogr:project-apply confirm=yes proposes the change, and after the merge shows what it would remove\.$
+OUTPUT "changes": \["components\.api", "components\.web", "environments\.dev"\]
+FILE .aleogr/project.json ^  "cloud": \{ "provider": "gcp", "region": "us-central1" \}$
+FILE_NOT .aleogr/project.json environments|tenants|acme|address|public|database
+NOT_CALLED .

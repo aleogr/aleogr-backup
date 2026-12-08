@@ -667,7 +667,9 @@ class TestSteps(Base):
             # Stage 6.1c-1, step 13f: the images of the repository, and no line (every
             # component uses the database: no access is read).
             "gcp-artifact-registry_images-remove",
-            "github_variables-set", "github_ci-setup"])
+            "github_variables-set",
+            "gcp_environment-describe",  # stage 6.3c: the one read of hom, not declared
+            "github_ci-setup"])
         deploy = dict(c.calls)["gcp_deploy-describe"]
         self.assertIn("env", deploy)
         self.assertEqual(len(p.items), 14)
@@ -789,7 +791,8 @@ class TestSteps(Base):
                 "database": True}
         a["gcp_deploy-list"] = res(services=[], policyUnread=[])
         p, c = self.plan(decl([comp], environments=True, name="demolongname1"), a)
-        self.assertEqual(c.skills().count("gcp_environment-describe"), 1)
+        # dev's, and (stage 6.3c) the one read of hom, not declared: not the shared one.
+        self.assertEqual(c.skills().count("gcp_environment-describe"), 2)
         self.assertNotIn("env", dict(c.calls)["gcp_deploy-describe"])
         self.assertEqual(self.rows(p)["database"], (skill.TOO_LONG, "fix by hand"))
         n = len("demolongname1-%s@%s.iam" % (name, long_pid))
@@ -1526,10 +1529,13 @@ class TestAddresses(Base):
         names = c.skills()
         # Stage 6.1c-1: the shared project is read by step 12a, before the services, and
         # never again by the addresses' read.
+        # (Stage 6.3c: the last read of a GCP project is hom's, after dev's own reads.)
         a, shared, b = (names.index("gcp_address-describe"),
-                        len(names) - 1 - names[::-1].index("gcp_environment-describe"),
+                        [i for i, (n, x) in enumerate(c.calls)
+                         if n == "gcp_environment-describe"
+                         and x.get("platform") == "shared"][-1],
                         names.index("cloudflare_record-describe"))
-        self.assertEqual(names.count("gcp_environment-describe"), 2)
+        self.assertEqual(names.count("gcp_environment-describe"), 3)
         self.assertTrue(shared < names.index("gcp_deploy-describe") < a < b
                         < names.index("github_variables-set"))
         self.assertEqual(names.count("gcp_address-describe"), 1)
@@ -2480,8 +2486,9 @@ class TestNotDeclared(Base):
         # Without an address a failed list of mappings asks nothing more.
         p, c = self.planned(self.no_address(**{"gcp_address-list": failed}), [API, WEB])
         self.assertEqual(self.under(p), [mappings_line])
-        # The GCP project of dev, and the shared project by step 12a (stage 6.1c-1).
-        self.assertEqual(c.skills().count("gcp_environment-describe"), 2)
+        # The GCP project of dev, and the shared project by step 12a (stage 6.1c-1), and
+        # the one read of hom, not declared (stage 6.3c).
+        self.assertEqual(c.skills().count("gcp_environment-describe"), 3)
 
     def test_not_read_while_the_services_have_an_action_or_the_plan_stops_before(self):
         for deploy in (res(services=[], missing=["api", "web"], differing=[], waiting=[]),

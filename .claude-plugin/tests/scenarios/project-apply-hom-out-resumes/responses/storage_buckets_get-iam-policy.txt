@@ -1,0 +1,45 @@
+{
+  "bindings": [
+    {
+      "members": [
+        "projectEditor:aleogr-shared-ab12",
+        "projectOwner:aleogr-shared-ab12"
+      ],
+      "role": "roles/storage.legacyBucketOwner"
+    },
+    {
+      "members": [
+        "projectViewer:aleogr-shared-ab12"
+      ],
+      "role": "roles/storage.legacyBucketReader"
+    },
+    {
+      "members": [
+        "projectEditor:aleogr-shared-ab12",
+        "projectOwner:aleogr-shared-ab12"
+      ],
+      "role": "roles/storage.legacyObjectOwner"
+    },
+    {
+      "members": [
+        "projectViewer:aleogr-shared-ab12"
+      ],
+      "role": "roles/storage.legacyObjectReader"
+    },
+    {
+      "members": [
+        "serviceAccount:p123456789012-abc123@gcp-sa-cloud-sql.iam.gserviceaccount.com"
+      ],
+      "role": "roles/storage.objectCreator"
+    },
+    {
+      "members": [
+        "serviceAccount:p123456789012-abc123@gcp-sa-cloud-sql.iam.gserviceaccount.com"
+      ],
+      "role": "roles/storage.objectViewer"
+    }
+  ],
+  "etag": "CAE=",
+  "kind": "storage#policy",
+  "version": 1
+}

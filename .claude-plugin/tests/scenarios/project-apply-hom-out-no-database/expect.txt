@@ -1,0 +1,36 @@
+# Stage 6.3c: as project-apply-hom-out-removes, but no component of the project uses a
+# database: hom has no database and no database access on the shared platform. The plan
+# names env:hom alone, and the owner typed confirmRemove=env:hom: the run removes the two
+# records, the mapping, the four CI secrets of hom and, last, the GCP project of hom. The
+# shared instance is not touched: no start, no export, no database or user removed.
+CALLED ^curl --disable --silent --show-error --max-time 30 --config - --request DELETE https://api\.cloudflare\.com/client/v4/zones/0123456789abcdef0123456789abcdef/dns_records/aaaabbbbccccddddeeeeffff00000001
+CALLED ^curl --disable --silent --show-error --max-time 30 --config - --request DELETE https://api\.cloudflare\.com/client/v4/zones/0123456789abcdef0123456789abcdef/dns_records/aaaabbbbccccddddeeeeffff00000002
+CALLED ^beta run domain-mappings delete --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_PROJECT_ID$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_WIF_PROVIDER$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_CI_ACCOUNT$
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$
+CALLED ^projects delete aleogr-hom-demo-ab12 --quiet$
+ORDER --request DELETE >> ^beta run domain-mappings delete
+ORDER ^beta run domain-mappings delete >> ^gh api -i -X DELETE
+ORDER ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$ >> ^projects delete
+COUNT 1 ^projects delete
+COUNT 2 --request DELETE
+COUNT 4 ^gh api -i -X DELETE
+NOT_CALLED ^sql (export|import|instances (patch|restart|delete))|^sql (databases|users) delete|^sleep|remove-iam-policy-binding|^storage objects describe
+OUTPUT ^cloudflare_record-remove: removed$
+OUTPUT ^gcp_address-remove: removed$
+OUTPUT ^github_variables-remove: removed$
+OUTPUT ^gcp_environment-remove: removed$
+OUTPUT ^This run removed the addresses demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\.$
+OUTPUT ^The CI secrets of the repository were removed: GCP_HOM_PROJECT_ID, GCP_HOM_WIF_PROVIDER, GCP_HOM_CI_ACCOUNT, GCP_HOM_IMAGE_PATH\.$
+OUTPUT ^Removed the GCP project aleogr-hom-demo-ab12\.$
+OUTPUT "status": "updated"
+OUTPUT "pending": \[\]
+OUTPUT_NOT Nothing was removed|This plan removes|stays|needs attention|\| environment hom \||This run started|demo_hom|database access|gcp-cloud-sql
+OUTPUT_NOT aleogr-shared-ab12|demo-web@|gserviceaccount|p123456789012|@example\.com|fixture-key
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

@@ -1,0 +1,14 @@
+{
+  "labels": {
+    "aleogr-environment": "hom",
+    "aleogr-project": "demo"
+  },
+  "lifecycleState": "DELETE_REQUESTED",
+  "name": "demo-hom",
+  "parent": {
+    "id": "222222222222",
+    "type": "folder"
+  },
+  "projectId": "aleogr-hom-demo-ab12",
+  "projectNumber": "223456789012"
+}

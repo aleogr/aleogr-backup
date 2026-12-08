@@ -1,0 +1,16 @@
+# Stage 6.3c: environment=hom remove=yes takes hom out of the declaration, with its
+# tenants. The components keep address, public and database (dev uses them); cloud and
+# dev stay as they are: the file is byte for byte the file of a declaration that never
+# had hom (the folder of project-declare-hom-remove-then-dev). Only the declaration
+# changes: nothing is run, so nothing is removed in the cloud, and the last line says so.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.hom\.$
+OUTPUT ^The environment .hom. left the declaration, with its tenants: .globex., .initech.\.$
+OUTPUT_NOT The component .* lost
+OUTPUT_NOT promoted to hom left
+OUTPUT ^Nothing is removed in the cloud by this: /aleogr:project-apply confirm=yes proposes the change, and after the merge shows what it would remove\.$
+OUTPUT "changes": \["environments\.hom"\]
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \} \}$
+SAME_FILE .aleogr/project.json .claude-plugin/tests/scenarios/project-declare-hom-remove-then-dev/files/.aleogr/project.json
+FILE_NOT .aleogr/project.json hom|globex|initech
+NOT_CALLED .

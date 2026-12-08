@@ -1,0 +1,34 @@
+# Stage 6.3c: the declaration has `cloud` and no `environments` (6.1c-2's mode), and the
+# GCP projects of both dev and hom are found, each by its own labels, with everything of
+# each still there. dev's reads are 6.1c-2's (its secrets read found or not), then hom
+# gets the one read and its removal's reads. Two environments taken out: two rows, two
+# names, each environment's lines under its name, and one confirmation naming both:
+# confirmRemove=env:dev,env:hom,demo_dev,demo_hom. Nothing of one is read in the other.
+ORDER labels\.aleogr-environment=dev >> labels\.aleogr-environment=hom
+ORDER ^gh secret list >> labels\.aleogr-environment=hom
+CALLED ^beta run domain-mappings describe --domain=demo-dev\.aleogr\.dev --region=us-central1 --project=aleogr-dev-demo-ab12
+CALLED ^beta run domain-mappings describe --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12
+NOT_CALLED --domain=demo(-api)?-dev\.aleogr\.dev .*aleogr-hom-demo-ab12|--domain=demo(-api)?-hom\.aleogr\.dev .*aleogr-dev-demo-ab12
+CALLED ^artifacts repositories list --project=aleogr-dev-demo-ab12 --location=all --format=json$
+CALLED ^artifacts repositories list --project=aleogr-hom-demo-ab12 --location=all --format=json$
+COUNT 2 ^gh secret list --repo example-org/demo --json name$
+AT_MOST 2 ^gh secret list
+OUTPUT ^\| environment dev \| taken out \| remove \|$
+OUTPUT ^\| environment hom \| taken out \| remove \|$
+OUTPUT ^In dev:$
+OUTPUT ^This plan removes the environment dev: its addresses \(demo-api-dev\.aleogr\.dev, demo-dev\.aleogr\.dev\), the database access of web, the CI secrets of the repository and the GCP project aleogr-dev-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:dev,env:hom,demo_dev,demo_hom\.$
+OUTPUT ^This plan removes the database demo_dev, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:dev,env:hom,demo_dev,demo_hom\.$
+OUTPUT ^In hom:$
+OUTPUT ^This plan removes the environment hom: its addresses \(demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\), the database access of web, the CI secrets of the repository and the GCP project aleogr-hom-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:dev,env:hom,demo_dev,demo_hom\.$
+OUTPUT ^This plan removes the database demo_hom, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:dev,env:hom,demo_dev,demo_hom\.$
+OUTPUT ^2 items have an action other than none: project-apply makes them\.$
+# dev's block is 6.1c-2's, with `removes` the whole confirmation; hom's is its entry.
+OUTPUT "environment": \{ "name": "dev", "projectId": "aleogr-dev-demo-ab12" \}
+OUTPUT "removes": \["env:dev", "env:hom", "demo_dev", "demo_hom"\],$
+OUTPUT "removal": \{ "pieces": \{\}, "database": "demo_dev", "start": false, "environment": \{ "name": "dev", "hosts": \["demo-api-dev\.aleogr\.dev", "demo-dev\.aleogr\.dev"\], "pieces": \{ "web": \["roles", "user"\] \}, "secrets": \["GCP_PROJECT_ID", "GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH"\], "project": "removable" \} \},$
+OUTPUT "environments": \{ "hom": \{ "declared": false, "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}, "removes": \["env:hom", "demo_hom"\], "removal": \{ "pieces": \{\}, "database": "demo_hom", "start": false, "environment": \{ "name": "hom", "hosts": \["demo-api-hom\.aleogr\.dev", "demo-hom\.aleogr\.dev"\], "pieces": \{ "web": \["roles", "user"\] \}, "secrets": \["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT", "GCP_HOM_IMAGE_PATH"\], "project": "removable" \} \}
+OUTPUT "status": "would-update"
+OUTPUT "pending": \[\]
+OUTPUT_NOT ^\| (apis|registry|ci identity|services|addresses|database|ci secrets|removals)( hom)? \||^Version:|stays|needs attention
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+RESULT_NOT aleogr-shared-ab12|aleogr-copies|demo-web@|demo-api@|\.iam"|fixture-key

@@ -1,6 +1,0 @@
-# hom cannot be taken out by this version (stage 6.3c): it fails, the file as it was.
-OUTPUT "status": "failed"
-OUTPUT ^The environment hom cannot be taken out by this version\.$
-FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
-OUTPUT "changes": \[\]
-NOT_CALLED .

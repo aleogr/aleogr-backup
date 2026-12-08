@@ -1,0 +1,4 @@
+Deleted [https://cloudresourcemanager.googleapis.com/v1/projects/aleogr-hom-demo-ab12].
+
+You can undo this operation for a limited period by running the command below.
+    $ gcloud projects undelete aleogr-hom-demo-ab12

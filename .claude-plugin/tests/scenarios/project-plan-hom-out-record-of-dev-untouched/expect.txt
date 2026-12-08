@@ -1,0 +1,26 @@
+# Stage 6.3c: dev is declared, with no address; hom is no longer declared and its GCP
+# project is found, as in project-plan-hom-out-found. The DNS records of the project also
+# hold one of dev that is no longer declared (demo-old-dev.aleogr.dev, with its mapping in
+# the GCP project of dev). It is told in dev, by dev's removal of what is no longer
+# declared (6.1a), and never in the removal of hom: hom's names, hosts and calls name
+# only hom's addresses. What confirmRemove must name, whole, is the environment, then its
+# database, then the host: each line says it.
+CALLED ^beta run domain-mappings describe --domain=demo-old-dev\.aleogr\.dev --region=us-central1 --project=aleogr-dev-demo-ab12
+CALLED ^beta run domain-mappings describe --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12
+NOT_CALLED --domain=demo-old-dev\.aleogr\.dev .*aleogr-hom-demo-ab12|--domain=demo(-api)?-hom\.aleogr\.dev .*aleogr-dev-demo-ab12
+OUTPUT ^\| removals \| 1 address no longer declared \| remove \|$
+OUTPUT ^\| environment hom \| taken out \| remove \|$
+OUTPUT ^In dev:$
+OUTPUT ^This plan removes the address demo-old-dev\.aleogr\.dev: project-apply runs it only with confirmRemove=env:hom,demo_hom,demo-old-dev\.aleogr\.dev\.$
+OUTPUT ^In hom:$
+OUTPUT ^This plan removes the environment hom: its addresses \(demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\), the database access of web, the CI secrets of the repository and the GCP project aleogr-hom-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:hom,demo_hom,demo-old-dev\.aleogr\.dev\.$
+OUTPUT ^2 items have an action other than none: project-apply makes them\.$
+OUTPUT "removes": \["env:hom", "demo_hom", "demo-old-dev\.aleogr\.dev"\],$
+OUTPUT "hosts": \["demo-api-hom\.aleogr\.dev", "demo-hom\.aleogr\.dev"\]
+OUTPUT "notDeclared": \[\{ "host": "demo-api-hom\.aleogr\.dev", "mapping": false, "record": "CNAME", "removal": "removable" \}, \{ "host": "demo-hom\.aleogr\.dev", "mapping": true, "record": "CNAME", "removal": "removable" \}\], "closes": \[\] \} \}
+OUTPUT "status": "would-update"
+# dev's own notDeclared holds its host alone.
+OUTPUT ^\s*\{ "host": "demo-old-dev\.aleogr\.dev", "mapping": true, "record": "CNAME", "removal": "removable" \}$
+OUTPUT_NOT ^This plan removes the environment hom: its addresses \([^)]*old
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+RESULT_NOT aleogr-shared-ab12|aleogr-copies|demo-web@|demo-api@|\.iam"|fixture-key

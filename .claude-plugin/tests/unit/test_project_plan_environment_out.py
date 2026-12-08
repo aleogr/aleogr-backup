@@ -61,6 +61,10 @@ def projects(found=True, shared=True, sql=True, project_id=PID):
                 return res(exists=False, projectId=None, enabledServices=[])
             return res(exists=True, projectId=SHARED, billingLinked=True,
                        enabledServices=["sqladmin.googleapis.com"] if sql else [])
+        if args == {"project": "demo", "environment": "hom"}:
+            # Stage 6.3c: the one read of hom, not declared, after dev's: not found.
+            return res(exists=False, projectId=None, billingLinked=False,
+                       enabledServices=[], labels={})
         assert args == {"project": "demo", "environment": "dev"}, args
         if not found:
             return res(exists=False, projectId=None, billingLinked=False,
@@ -175,17 +179,19 @@ class TestTheMode(Out):
         self.assertEqual(p.outputs, plain.outputs)
         self.assertEqual(skill.answer_lines(p), skill.answer_lines(plain))
         self.assertEqual((p.status, p.pending), ("unchanged", []))
-        # The two reads, after step 8 and before step 15, and no call more.
+        # The two reads, after step 8 and before step 15, and no call more but (stage
+        # 6.3c) the one read of hom, not declared, after them.
         extra = [("tools-check", {"command": "gcloud"}),
                  ("gcp_environment-describe", {"project": "demo", "environment": "dev"}),
                  ("github_variables-remove", {"owner": "example-org", "name": "demo",
-                                              "mode": "plan"})]
+                                              "mode": "plan"}),
+                 ("gcp_environment-describe", {"project": "demo", "environment": "hom"})]
         self.assertEqual([x for x in c.calls if x not in plain_calls.calls], extra)
-        self.assertEqual(len(c.calls), len(plain_calls.calls) + 3)
+        self.assertEqual(len(c.calls), len(plain_calls.calls) + 4)
         names = c.skills()
-        self.assertEqual(names[names.index("go_setup") + 1:][:3],
+        self.assertEqual(names[names.index("go_setup") + 1:][:4],
                          ["gcp_environment-describe", "github_variables-remove",
-                          "github_ci-setup"])
+                          "gcp_environment-describe", "github_ci-setup"])
 
     def test_the_project_is_found_by_its_labels_never_by_projectId(self):
         p, c = self.planned(answers(), args={"projectId": "aleogr-dev-other-zz99"})
@@ -201,7 +207,8 @@ class TestTheMode(Out):
             "cloudflare_record-list", "gcp_address-remove", "cloudflare_record-remove",
             "gcp_deploy-list", "gcp_deploy-describe", "gcp-cloud-sql_access-remove",
             "gcp-cloud-sql_access-remove", "gcp_environment-remove",
-            "github_variables-remove"])
+            "github_variables-remove",
+            "gcp_environment-describe"])  # stage 6.3c: the one read of hom
         for name in ("gcp-artifact-registry_registry-describe", "gcp_ci-identity-setup",
                      "gcp_login-describe", "gcp-cloud-sql_database-describe",
                      "github_variables-set", "gcp-artifact-registry_images-remove",
@@ -880,8 +887,11 @@ class TestBeforeTheMerge(Out):
         a = not_merged(addresses(answers(left=NAMES), OLD))
         merged, merged_calls = self.planned(addresses(answers(left=NAMES), OLD))
         p, c = self.planned(a)
-        cloud = [x for x in merged_calls.calls if x[0].startswith(("gcp", "cloudflare"))
-                 or x[0] == "github_variables-remove"]
+        # (Stage 6.3c: after the merge hom, not declared, gets its one read; before it,
+        # the repository's copy does not declare hom, so it gets none.)
+        hom = ("gcp_environment-describe", {"project": "demo", "environment": "hom"})
+        cloud = [x for x in merged_calls.calls if (x[0].startswith(("gcp", "cloudflare"))
+                 or x[0] == "github_variables-remove") and x != hom]
         self.assertEqual([x for x in c.calls if x[0].startswith(("gcp", "cloudflare"))
                           or x[0] == "github_variables-remove"], cloud)
         self.assertEqual(self.rows(p)["declaration"], ("changed here", "propose"))
@@ -993,6 +1003,335 @@ class TestWrittenByHand(Out):
             self.assertNotIn(name, c.skills())
         self.assertIsNone(p.reads.environment_out)
         self.assertNotIn("removal", p.outputs)
+
+
+
+# ---------------------------------------------------------------------------
+# Stage 6.3c: an environment after dev taken out (hom), read on its own fork.
+
+HOM_PID = "aleogr-hom-demo-ab12"
+HOM_NAMES = list(common.ci_secret_names("hom"))
+HOM_OLD = "demo-hom.aleogr.dev"
+HOM_ROW = ("environment hom", "taken out", "remove")
+# Every word of dev that a call made for hom must never hold.
+DEV_WORDS = ("aleogr-dev-", "demo_dev", "-dev.", "GCP_PROJECT_ID", "GCP_WIF_PROVIDER",
+             "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH")
+
+
+def hom_project(found=True, labels=None, project_id=HOM_PID):
+    """gcp_environment-describe of hom by its labels: found with its own labels (or
+    `labels`), or not found."""
+    if not found:
+        return res(exists=False, projectId=None, billingLinked=False, enabledServices=[],
+                   labels={})
+    return res(exists=True, billingLinked=True, projectId=project_id,
+               enabledServices=list(base.SERVICES),
+               labels={"aleogr-project": "demo", "aleogr-environment": "hom"}
+               if labels is None else labels)
+
+
+def with_hom(describe, hom):
+    """gcp_environment-describe answering hom with `hom` and every other call with
+    `describe` (an answer or a function of the arguments)."""
+    def answer(args):
+        if args.get("environment") == "hom":
+            return copy.deepcopy(hom)
+        return describe(args) if callable(describe) else copy.deepcopy(describe)
+    return answer
+
+
+def by_environment(dev, hom):
+    """An answer of github_variables-remove for each environment: dev's call names none
+    (today's call), hom's names it."""
+    def answer(args):
+        return copy.deepcopy(hom if args.get("environment") == "hom" else dev)
+    return answer
+
+
+def hom_secrets(*found):
+    return res("would-remove" if found else "unchanged",
+               secrets=dict((n, "removable" if n in found else "absent")
+                            for n in HOM_NAMES), removed=[])
+
+
+def for_hom(args):
+    """Whether a call is one of hom's reads: it names hom, its GCP project or its
+    addresses."""
+    return (args.get("environment") == "hom" or args.get("projectId") == HOM_PID
+            or "-hom." in args.get("hosts", ""))
+
+
+def routed(dev, hom):
+    """Answers each skill with hom's answer for hom's calls and dev's for the others;
+    a skill dev never calls answers with hom's."""
+    def one(name):
+        def answer(args):
+            a = hom[name] if (name not in dev or for_hom(args)) else dev[name]
+            return a(args) if callable(a) else copy.deepcopy(a)
+        return answer
+    return dict((name, one(name)) for name in set(dev) | set(hom))
+
+
+class HomOut(Out):
+    def declared(self, hom=None, **over):
+        """dev declared and as declared (test_project_plan's everything()); hom not
+        declared, its GCP project found by its labels with nothing but the project and
+        its four CI secrets, unless `over` (hom's answers) says otherwise."""
+        h = answers()
+        h["gcp_environment-describe"] = hom_project() if hom is None else hom
+        h["github_variables-remove"] = hom_secrets(*HOM_NAMES)
+        h.update(over)
+        if "gcp_address-list" in over or "cloudflare_record-list" in over:
+            h = base.judged(h, "removable", "removable")
+        dev = base.everything()
+        dev["github_variables-remove"] = secrets()
+        # The shared project by its own id (everything() answers every describe with
+        # dev's), so that a name of dev in a call is never the fixture's.
+        dev["gcp_environment-describe"] = projects(shared=True)
+        self.write("# aleogr-ci 2 web:web:go:1.27 deploy=dev:web\n", ".github/workflows/ci.yml")
+        return self.plan(base.decl([WEB], environments=True), routed(dev, h))
+
+    def hom_calls(self, c):
+        """The calls made after the one read of hom, up to step 15."""
+        at = c.calls.index(("gcp_environment-describe",
+                            {"project": "demo", "environment": "hom"}))
+        names = c.skills()
+        end = names.index("github_ci-setup")
+        return c.calls[at:end]
+
+
+class TestTheSentencesOfDev(unittest.TestCase):
+    """Every name and sentence of 6.1c-2 is a function of the environment; with dev it
+    is today's text, byte for byte."""
+
+    def test_dev_is_todays_text(self):
+        self.assertEqual(skill.TAKEN_OUT, "dev")
+        self.assertEqual(skill.ENVIRONMENT_NAME, "env:dev")
+        self.assertEqual(skill.ENVIRONMENT_ITEM, "environment dev")
+        self.assertEqual(skill.TAKEN_OUT_STATE, "taken out")
+        self.assertEqual(skill.ENVIRONMENT_REMOVES_LINE,
+                         "This plan removes the environment dev: %sproject-apply runs it "
+                         "only with confirmRemove=%s.")
+        self.assertEqual(skill.ENVIRONMENT_FOLDER_LINE,
+                         "Applying this after the merge removes the environment dev, with "
+                         "its GCP project, under confirmRemove.")
+        self.assertEqual(skill.ENVIRONMENT_OTHER_ID,
+                         "The GCP project that carries the labels of the environment dev "
+                         "of %s is not named as this tooling names it "
+                         "(aleogr-dev-%s-<random>): nothing of it is read or removed.")
+        self.assertEqual(skill.ENVIRONMENT_OTHER_LABELS,
+                         "The GCP project %s does not carry the labels of the environment "
+                         "dev of %s: nothing of it is read or removed.")
+        self.assertEqual(skill.ENVIRONMENT_HOW,
+                         "look at what the plan names of the environment dev: the tooling "
+                         "never changes or removes what it did not make")
+
+    def test_each_function_of_dev_is_its_constant(self):
+        for f, constant in ((skill.environment_name, skill.ENVIRONMENT_NAME),
+                            (skill.environment_item, skill.ENVIRONMENT_ITEM),
+                            (skill.environment_removes_line, skill.ENVIRONMENT_REMOVES_LINE),
+                            (skill.environment_folder_line, skill.ENVIRONMENT_FOLDER_LINE),
+                            (skill.environment_other_id, skill.ENVIRONMENT_OTHER_ID),
+                            (skill.environment_other_labels,
+                             skill.ENVIRONMENT_OTHER_LABELS),
+                            (skill.environment_how, skill.ENVIRONMENT_HOW)):
+            self.assertEqual(f("dev"), constant)
+            # Said of hom, the same words with hom for dev, and no dev in them.
+            self.assertEqual(f("hom"), constant.replace("dev", "hom"))
+            self.assertNotIn("dev", f("hom"))
+
+
+class TestHomTakenOut(HomOut):
+    def test_not_found_is_one_read_and_nothing_more(self):
+        p, c = self.declared(hom=hom_project(found=False))
+        hom = [x for x in c.calls if "hom" in json.dumps(x[1])]
+        self.assertEqual(hom, [("gcp_environment-describe",
+                                {"project": "demo", "environment": "hom"})])
+        for name in ("gcp_environment-remove", "github_variables-remove"):
+            self.assertNotIn(name, c.skills())
+        self.assertNotIn("environments", p.outputs)
+        self.assertNotIn("removes", p.outputs)
+        self.assertEqual(p.taken_out, [])
+        self.assertEqual((p.status, p.pending), ("unchanged", []))
+        self.assertNotIn("hom", "\n".join(skill.answer_lines(p)))
+        # The read comes after dev's, before step 15.
+        names = c.skills()
+        self.assertEqual(names[names.index("github_variables-set") + 1:],
+                         ["gcp_environment-describe", "github_ci-setup"])
+
+    def test_a_project_whose_labels_are_not_homs_is_not_found(self):
+        plain, plain_calls = self.declared(hom=hom_project(found=False))
+        for labels in ({"aleogr-project": "demo", "aleogr-environment": "dev"},
+                       {"aleogr-project": "other", "aleogr-environment": "hom"}, {}):
+            p, c = self.declared(hom=hom_project(labels=labels))
+            self.assertEqual(c.calls, plain_calls.calls)
+            self.assertEqual((p.items, p.outputs, p.pending),
+                             (plain.items, plain.outputs, plain.pending))
+            self.assertEqual(skill.answer_lines(p), skill.answer_lines(plain))
+
+    def test_found_the_row_the_lines_and_the_entry(self):
+        p, c = self.declared()
+        self.assertEqual(p.items[-1], HOM_ROW)
+        self.assertEqual(p.taken_out, ["hom"])
+        under = self.under(p)
+        self.assertEqual(under, [
+            "In hom:",
+            "This plan removes the environment hom: the CI secrets of the repository and "
+            "the GCP project %s, with every service, account and image in it: "
+            "project-apply runs it only with confirmRemove=env:hom." % HOM_PID, THIRTY])
+        self.assertEqual(p.outputs["removes"], ["env:hom"])
+        self.assertEqual(p.outputs["environments"], {"hom": {
+            "declared": False, "environment": {"name": "hom", "projectId": HOM_PID},
+            "removes": ["env:hom"],
+            "removal": {"pieces": {}, "database": None, "start": False,
+                        "environment": {"name": "hom", "hosts": [], "pieces": {},
+                                        "secrets": HOM_NAMES, "project": "removable"}},
+            "notDeclared": [], "closes": []}})
+        # dev's own block is untouched.
+        self.assertEqual(p.outputs["environment"], {"name": "dev", "projectId": PID})
+        self.assertNotIn("removal", p.outputs)
+        self.assertEqual(p.environments, ["dev"])
+        # Its plan, for project-apply: its fork, its row, its entry.
+        o = p.out_of("hom")
+        self.assertEqual(o.reads.env, "hom")
+        self.assertEqual(o.outputs, p.outputs["environments"]["hom"])
+        self.assertEqual(o.items[-1], HOM_ROW)
+        self.assertEqual(o.status, "would-update")
+        with self.assertRaises(ValueError):
+            p.out_of("dev")
+
+    def test_no_argument_of_a_call_for_hom_holds_a_name_of_dev(self):
+        p, c = self.declared(**{
+            "gcp_address-list": base.listed(HOM_OLD),
+            "cloudflare_record-list": base.marked((HOM_OLD, "CNAME")),
+            "gcp-cloud-sql_access-remove": base.access_removing(
+                {"web": "removable"}, {"web": "removable"}, "running"),
+            "gcp-cloud-sql_database-remove": base.database_removing("removable")})
+        calls = self.hom_calls(c)
+        self.assertEqual([n for n, _a in calls], [
+            "gcp_environment-describe", "gcp_environment-describe", "gcp_address-list",
+            "cloudflare_record-list", "gcp_address-remove", "cloudflare_record-remove",
+            "gcp_deploy-list",
+            "gcp_deploy-describe", "gcp-cloud-sql_access-remove",
+            "gcp-cloud-sql_access-remove", "gcp-cloud-sql_database-remove",
+            "gcp_environment-remove", "github_variables-remove"])
+        for name, args in calls:
+            for value in args.values():
+                for word in DEV_WORDS:
+                    self.assertNotIn(word, value, (name, args))
+            self.assertNotEqual(args.get("environment"), "dev", (name, args))
+            if "projectId" in args:
+                self.assertIn(args["projectId"], (HOM_PID, SHARED), (name, args))
+        environment = [args for name, args in calls if "environment" in args
+                       and "platform" not in args]
+        self.assertTrue(all(x["environment"] == "hom" for x in environment))
+        self.assertEqual([args for name, args in calls
+                          if name == "github_variables-remove"],
+                         [{"owner": "example-org", "name": "demo", "environment": "hom",
+                           "mode": "plan"}])
+        self.assertEqual(p.outputs["removes"], ["env:hom", "demo_hom"])
+        self.assertEqual(p.outputs["environments"]["hom"]["removal"]["environment"]["pieces"],
+                         {"web": ["roles", "user"]})
+        # dev's own call of the secrets is today's: no environment.
+        self.assertNotIn(("github_variables-remove", {"owner": "example-org", "name": "demo",
+                                                      "mode": "plan"}), c.calls)
+
+    def test_a_record_of_dev_is_never_told_in_homs_removal(self):
+        p, c = self.declared(**{
+            "gcp_address-list": base.listed(),
+            "cloudflare_record-list": base.marked((HOM_OLD, "CNAME"),
+                                                  ("demo-old-dev.aleogr.dev", "CNAME"),
+                                                  ("demo-old.aleogr.dev", "CNAME"))})
+        v = p.out_of("hom").reads
+        self.assertEqual([x["host"] for x in skill.not_declared_found(v)], [HOM_OLD])
+        for name, args in self.hom_calls(c):
+            self.assertNotIn("demo-old", json.dumps(args), name)
+
+    def test_the_secrets_are_judged_by_homs_four_names(self):
+        # dev's four names in hom's answer are not the skill's: a failed read.
+        p, _c = self.declared(**{"github_variables-remove": secrets(*NAMES)})
+        self.assertEqual(p.status, "failed")
+        self.assertEqual(p.failure.item, "environment hom")
+        self.assertTrue(p.failure.sentence.startswith("In hom: "))
+
+    def test_a_failed_read_fails_the_plan_with_the_item_environment_hom(self):
+        p, c = self.declared(hom=res("failed", answer=["The GCP projects could not be "
+                                                       "listed: denied."], exists=None))
+        self.assertEqual(p.status, "failed")
+        self.assertEqual(p.failure.item, "environment hom")
+        self.assertEqual(p.failure.sentence,
+                         "In hom: The GCP projects could not be listed: denied.")
+        self.assertEqual(p.items, [])
+        self.assertNotIn("github_ci-setup", c.skills())
+
+    def test_an_id_that_is_not_homs_reads_nothing_more(self):
+        p, c = self.declared(hom=hom_project(project_id="demo-hom-other-x1"))
+        self.assertEqual(p.failure.sentence, "In hom: " + skill.environment_other_id(
+            "hom") % ("demo", "demo"))
+        self.assertEqual(p.failure.item, "environment hom")
+        self.assertEqual([n for n, _a in self.hom_calls_failed(c)],
+                         ["gcp_environment-describe"])
+
+    def hom_calls_failed(self, c):
+        at = c.calls.index(("gcp_environment-describe",
+                            {"project": "demo", "environment": "hom"}))
+        return c.calls[at:]
+
+
+class TestBothTakenOut(Out):
+    def test_two_rows_two_names_and_the_order_of_removes(self):
+        a = answers(left=NAMES)
+        a["gcp_environment-describe"] = with_hom(projects(), hom_project())
+        a["gcp-cloud-sql_access-remove"] = base.access_removing(
+            {"web": "removable"}, {"web": "removable"}, "running")
+        a["gcp-cloud-sql_database-remove"] = base.database_removing("removable")
+        a["github_variables-remove"] = by_environment(secrets(*NAMES),
+                                                      hom_secrets(*HOM_NAMES))
+        a = addresses(a, OLD)
+        p, c = self.planned(a)
+        self.assertEqual(p.items[-2:], [ROW, HOM_ROW])
+        whole = ["env:dev", "env:hom", "demo_dev", "demo_hom"]
+        self.assertEqual(p.outputs["removes"], whole)
+        self.assertEqual(skill.confirmed_removes(p.reads), whole)
+        self.assertEqual(p.outputs["environments"]["hom"]["removes"], ["env:hom", "demo_hom"])
+        # dev's block keeps its shape and its content but `removes`, the whole.
+        self.assertEqual(p.outputs["removal"]["environment"]["name"], "dev")
+        self.assertEqual(p.outputs["environment"], {"name": "dev", "projectId": PID})
+        under = self.under(p)
+        self.assertEqual(under[0], "In dev:")
+        self.assertIn("In hom:", under)
+        self.assertTrue(under[under.index("In hom:") + 1].startswith(
+            "This plan removes the environment hom: "))
+        self.assertTrue(all(line.endswith("confirmRemove=%s." % ",".join(whole))
+                            for line in under if "confirmRemove=env" in line))
+        # Each removal's reads name its own environment only.
+        dev_args = [x for n, x in c.calls if n == "gcp_environment-remove"]
+        self.assertEqual([x["environment"] for x in dev_args], ["dev", "hom"])
+        self.assertEqual([x["projectId"] for x in dev_args], [PID, HOM_PID])
+
+    def test_union_removes_order(self):
+        # environments first (dev before hom), then components, databases, hosts.
+        r = skill.Reads({})
+        r.decl = skill.Declaration(base.decl([WEB], environments=True))
+
+        class View(object):
+            def __init__(self, env, out, entries):
+                self.env, self.environment_out, self.entries = env, out, entries
+        views = [View("dev", None, ["api", "demo_dev", "a.aleogr.dev"]),
+                 View("hom", skill.MERGED, ["env:hom", "demo_hom"])]
+        saved = (skill.removal_entries, skill.removed_components, skill.access_removed,
+                 skill.database_removed, skill.removes)
+        try:
+            skill.removal_entries = lambda v: v.entries
+            skill.removed_components = lambda v: ["api"] if v.env == "dev" else []
+            skill.access_removed = lambda v: []
+            skill.database_removed = lambda v: "demo_dev" if v.env == "dev" else "demo_hom"
+            skill.removes = lambda v: ["a.aleogr.dev"] if v.env == "dev" else []
+            self.assertEqual(skill.union_removes(views),
+                             ["env:hom", "api", "demo_dev", "demo_hom", "a.aleogr.dev"])
+        finally:
+            (skill.removal_entries, skill.removed_components, skill.access_removed,
+             skill.database_removed, skill.removes) = saved
 
 
 if __name__ == "__main__":

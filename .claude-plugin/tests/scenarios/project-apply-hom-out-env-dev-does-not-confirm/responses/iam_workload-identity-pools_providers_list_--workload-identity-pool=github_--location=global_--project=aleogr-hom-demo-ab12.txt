@@ -1,0 +1,9 @@
+[
+  {
+    "name": "projects/223456789012/locations/global/workloadIdentityPools/github/providers/github",
+    "state": "ACTIVE",
+    "oidc": {
+      "issuerUri": "https://token.actions.githubusercontent.com"
+    }
+  }
+]

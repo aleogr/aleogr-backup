@@ -1,0 +1,15 @@
+# Stage 6.3c: the plan of project-plan-hom-out-found removes env:hom and demo_hom. The
+# owner typed confirmRemove=env:dev: dev's name never stands for hom (nor the reverse).
+# The confirmation does not name exactly what the plan removes: the run ends `failed`
+# before any write, and names the exact command.
+OUTPUT ^confirmRemove=env:dev does not name exactly what this plan removes \(env:hom, demo_hom\): nothing was changed\.$
+OUTPUT ^/aleogr:project-apply confirmRemove=env:hom,demo_hom$
+OUTPUT "item": "confirm remove", "reason": "manual", "how": "/aleogr:project-apply confirmRemove=env:hom,demo_hom"
+OUTPUT "status": "failed"
+OUTPUT_NOT Removed the|This run removed|Nothing was removed
+NOT_CALLED delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)|^gh pr create
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

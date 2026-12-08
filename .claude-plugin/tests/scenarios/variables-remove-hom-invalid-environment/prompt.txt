@@ -1,0 +1,1 @@
+/aleogr-repo-github:github_variables-remove owner=example-org name=example-repo environment=prd mode=apply

@@ -1,0 +1,1 @@
+Deleted database [demo_hom].

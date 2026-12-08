@@ -1,0 +1,26 @@
+# Stage 6.3c, before the merge: the folder's declaration, changed and not merged, no
+# longer has hom (project-declare environment=hom remove=yes); the repository's copy
+# still declares dev and hom. The same reads run for hom (PROPOSED): its GCP project is
+# found by its labels and the service of web is read open. The plan removes nothing
+# (that is for after the merge): under `In hom:` it says that the open service is closed
+# at once, and what applying the change after the merge removes; the entry of hom holds
+# `closes`, which project-apply confirm=yes closes at once.
+OUTPUT ^\| declaration \| changed here \| propose \|$
+CALLED ^projects list --filter=labels\.aleogr-project=demo AND labels\.aleogr-environment=hom
+CALLED ^run services describe demo-web --project=aleogr-hom-demo-ab12
+CALLED ^artifacts repositories list --project=aleogr-hom-demo-ab12 --location=all --format=json$
+CALLED ^gh secret list --repo example-org/demo --json name$
+# The declared dev is not read before the merge.
+NOT_CALLED labels\.aleogr-environment=dev
+OUTPUT ^In hom:$
+OUTPUT ^The service demo-web is open: project-apply confirm=yes closes it at once, before anything else\.$
+OUTPUT ^Applying this after the merge removes the environment hom, with its GCP project, under confirmRemove\.$
+OUTPUT ^Its service is closed at once by this run\.$
+OUTPUT "repositoryEnvironments": \["dev", "hom"\]
+OUTPUT "environments": \{ "hom": \{ "declared": false, "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}, "removes": \[\], "removal": null, "notDeclared": \[\{
+OUTPUT "closes": \["web"\] \} \}
+OUTPUT "status": "would-update"
+# Nothing is removed before the merge, and no row of hom is printed.
+OUTPUT_NOT "removes": \["env|This plan removes|taken out|\| environment hom|demo-api is open|^Version:
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+RESULT_NOT aleogr-shared-ab12|demo-web@|\.iam"

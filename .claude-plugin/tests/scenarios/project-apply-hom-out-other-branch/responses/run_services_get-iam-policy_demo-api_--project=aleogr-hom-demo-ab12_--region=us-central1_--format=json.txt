@@ -1,0 +1,17 @@
+{
+  "bindings": [
+    {
+      "members": [
+        "serviceAccount:demo-ci@aleogr-hom-demo-ab12.iam.gserviceaccount.com"
+      ],
+      "role": "roles/run.developer"
+    },
+    {
+      "members": [
+        "serviceAccount:service-223456789012@gcp-sa-iap.iam.gserviceaccount.com"
+      ],
+      "role": "roles/run.invoker"
+    }
+  ],
+  "etag": "BwYxxxxxxxx="
+}

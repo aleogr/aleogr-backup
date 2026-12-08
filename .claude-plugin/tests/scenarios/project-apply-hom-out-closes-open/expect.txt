@@ -1,0 +1,25 @@
+# Stage 6.3c, before the merge: the folder's declaration, changed and not merged, no
+# longer has hom; the repository's copy still declares dev and hom, and the service of web
+# in hom is open. Under confirm=yes the service of web in hom is closed at once, on the
+# GCP project of hom, before the proposal; the pull request says what applying the change
+# after the merge removes. Nothing is removed before the merge, and dev is not touched.
+CALLED ^run services update demo-web --iap --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+CALLED ^run services update demo-web --invoker-iam-check --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+ORDER run services update demo-web --invoker-iam-check >> ^gh pr create
+NOT_CALLED ^run services update demo-api|--no-invoker-iam-check|--no-iap
+COUNT 1 ^gh pr create
+CALLED ^git commit -m "?Remove the environment hom"? -- \.aleogr/project\.json$
+CALLED ^gh pr create .*--title "?Remove the environment hom"? 
+CALLED ^gh pr create .*--body "?Proposed by aleogr\. Applying this after the merge removes the environment hom, with its GCP project, under confirmRemove\. Its service is closed at once by this run\."?$
+OUTPUT ^gcp_deploy-setup closeOnly=yes: updated$
+OUTPUT ^Closed at once: the service of web no longer answers without the login\.$
+OUTPUT ^Applying this after the merge removes the environment hom, with its GCP project, under confirmRemove\.$
+OUTPUT "item": "pull request #7 is open"
+OUTPUT "status": "updated"
+NOT_CALLED delete|remove-iam-policy-binding|domain-mappings (create|delete)|--request (DELETE|POST|PUT|PATCH)|^sql (export|import|instances (patch|restart))|^gh (secret|variable) (set|delete|remove)
+OUTPUT_NOT -remove|was removed|stays open to the public|may still be open
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

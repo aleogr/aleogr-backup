@@ -1,0 +1,26 @@
+# Stage 6.3c: project-apply-hom-out-removes, but the GCP project of hom holds an account
+# that the tooling did not make (reports): the plan reads the project `blocked`. Under
+# confirmRemove=env:hom,demo_hom everything of hom outside its GCP project is removed (the
+# records, the mapping, the database after its copy, web's user and roles, the four
+# secrets of hom); the GCP project is never given to the skill that deletes it: it stays,
+# with its line, for the owner. dev is untouched.
+CALLED ^beta run domain-mappings delete --domain=demo-hom\.aleogr\.dev --region=us-central1 --project=aleogr-hom-demo-ab12 --quiet$
+CALLED ^sql databases delete demo_hom --instance=aleogr-shared --project=aleogr-shared-ab12 --quiet$
+CALLED ^sql users delete demo-web@aleogr-hom-demo-ab12\.iam --instance=aleogr-shared
+CALLED ^projects remove-iam-policy-binding aleogr-shared-ab12 --member=serviceAccount:demo-web@aleogr-hom-demo-ab12\.iam\.gserviceaccount\.com --role=roles/cloudsql\.client
+CALLED ^gh api -i -X DELETE repos/example-org/demo/actions/secrets/GCP_HOM_IMAGE_PATH$
+NOT_CALLED ^projects delete|^iam service-accounts delete
+OUTPUT ^gcp-cloud-sql_database-remove: removed$
+OUTPUT ^github_variables-remove: removed$
+OUTPUT_NOT ^gcp_environment-remove:|Removed the GCP project|undelete
+OUTPUT ^The CI secrets of the repository were removed: GCP_HOM_PROJECT_ID, GCP_HOM_WIF_PROVIDER, GCP_HOM_CI_ACCOUNT, GCP_HOM_IMAGE_PATH\.$
+OUTPUT ^The GCP project aleogr-hom-demo-ab12 stays: it holds what this tooling did not make, and needs attention\.$
+OUTPUT ^\| environment hom \| taken out \| fix by hand \|$
+OUTPUT ^The GCP project holds the account reports, which the tooling did not make\.$
+OUTPUT "item": "removal: env:hom", "reason": "manual", "how": "the GCP project aleogr-hom-demo-ab12 was not removed: run /aleogr:project-plan, which shows what holds it"
+OUTPUT "status": "updated"
+# Nothing of dev in any write of this run: its GCP project, its database, its accounts,
+# its addresses or its four CI secrets.
+NOT_CALLED (delete|remove-iam-policy-binding|add-iam-policy-binding|set-iam-policy|export|import|patch|update|deploy|create).*(aleogr-dev-demo-|demo_dev|@aleogr-dev-demo-)
+NOT_CALLED demo_dev|demo(-api)?-dev\.aleogr\.dev|secrets/GCP_(PROJECT_ID|WIF_PROVIDER|CI_ACCOUNT|IMAGE_PATH)$|^gh (secret|variable) (set|delete|remove)
+NOT_CALLED ^projects delete aleogr-(dev|shared)|^sql instances (restart|delete|create)|activation-policy=NEVER

@@ -1393,3 +1393,327 @@ class TestTheProposal(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Stage 6.3c: the removal of hom, taken out after dev (dev declared and as declared).
+
+HOM = "env:hom"
+HOM_PID = "aleogr-hom-demo-ab12"
+HOM_DB = "demo_hom"
+HOM_API = "demo-api-hom.aleogr.dev"
+HOM_WEB = "demo-hom.aleogr.dev"
+HOM_HOSTS = (HOM_API, HOM_WEB)
+HOM_SECRETS = ["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
+               "GCP_HOM_IMAGE_PATH"]
+HOM_BOTH = "%s,%s" % (HOM, HOM_DB)
+HOM_ROW = ("environment hom", "taken out", "remove")
+
+
+class HomOutPlan(FakePlan):
+    """A plan of the merged declaration DECL (dev declared, as declared) that found hom
+    taken out: `taken_out` and out_of("hom"), hom's own plan (Plan.out_of), whose
+    outputs are taken_out_outputs (`declared` false); the whole plan's `removes` is the
+    union and its `environments` holds hom's entry."""
+
+    def __init__(self, hom=None, dev_removes=(), **outputs):
+        FakePlan.__init__(self, rows=list(ROWS) + [HOM_ROW], **outputs)
+        self.taken_out = ["hom"]
+        self.environments = ["dev"]
+        self.hom = hom if hom is not None else hom_plan()
+        self.outputs["removes"] = list(dev_removes) + list(
+            self.hom.outputs.get("removes") or [])
+        self.outputs["environments"] = {"hom": dict(self.hom.outputs)}
+        self.reads.values.update(REMOVAL_VALUES)
+        self.reads.environment_out = None
+        self.reads.repository_environments = ["dev"]
+
+    def out_of(self, environment):
+        if environment not in self.taken_out:
+            raise ValueError(environment)
+        return self.hom
+
+
+def hom_plan(hosts=HOM_HOSTS, pieces=None, database_=HOM_DB, secrets=None,
+             project="removable", when="merged", project_id=HOM_PID, removes=None,
+             copy_environments=("dev",), closes=None):
+    """hom's own plan (Plan.out_of): its fork's reads (env hom, merged), its row and
+    taken_out_outputs."""
+    pieces = copy.deepcopy(WEB) if pieces is None else pieces
+    secrets = list(HOM_SECRETS) if secrets is None else secrets
+    o = dict(declared=False, notDeclared=[
+        {"host": h, "mapping": True, "record": "CNAME", "removal": "removable"}
+        for h in sorted(hosts)],
+        environment={"name": "hom", "projectId": project_id} if project_id else None,
+        database=None, urls=None)
+    if closes:
+        o["closes"] = list(closes)
+    p = FakePlan(rows=list(ROWS[:7]) + [HOM_ROW], **o)
+    if removes is None:
+        removes = [HOM] + ([database_] if database_ else [])
+    p.outputs["removes"] = list(removes)
+    p.outputs["removal"] = {
+        "pieces": {}, "database": database_, "start": False,
+        "environment": {"name": "hom", "hosts": sorted(hosts),
+                        "pieces": copy.deepcopy(pieces), "secrets": secrets,
+                        "project": project}} if removes else None
+    p.reads.values.update(REMOVAL_VALUES)
+    p.reads.env = "hom"
+    p.reads.environment_out = when
+    p.reads.repository_environments = list(copy_environments)
+    p.reads.repository_components = [{"name": "api", "database": False},
+                                      {"name": "web", "database": True}]
+    return p
+
+
+def hom_database(status="removed", state="removed"):
+    """gcp-cloud-sql_database-remove of demo_hom."""
+    r = database(status, state)
+    r["outputs"]["database"] = HOM_DB
+    return r
+
+
+def hom_secrets(states=None, status=None):
+    """github_variables-remove environment=hom: {name: state}."""
+    states = dict((n, "removed") for n in HOM_SECRETS) if states is None else states
+    words = list(states.values())
+    if status is None:
+        status = ("failed" if set(words) & {"failed", "removable"} else "removed"
+                  if "removed" in words else "unchanged")
+    return res(status, secrets=dict(states),
+               removed=[n for n in HOM_SECRETS if states.get(n) == "removed"])
+
+
+def hom_answers(**over):
+    a = answers(**{
+        "cloudflare_record-remove": records_removed(dict((h, "removed") for h in HOM_HOSTS)),
+        "gcp_address-remove": mappings_removed(dict((h, "removed") for h in HOM_HOSTS)),
+        "gcp-cloud-sql_database-remove": [hom_database()],
+        "github_variables-remove": hom_secrets(),
+        "gcp_environment-remove": project_removed(pid=HOM_PID)})
+    a.update(over)
+    return a
+
+
+def hom_closing():
+    """The closing plan: dev as declared, hom no longer found."""
+    p = FakePlan(rows=list(ROWS))
+    p.reads.values.update(REMOVAL_VALUES)
+    return p
+
+
+def hom_run(plan=None, a=None, args=None, last=None, **kw):
+    return Harness([plan or HomOutPlan(), last or hom_closing()],
+                   hom_answers() if a is None else a,
+                   args={"confirmRemove": HOM_BOTH} if args is None else args, **kw).run()
+
+
+def dev_names_in(calls):
+    """The calls whose arguments name anything of dev: its GCP project, its database,
+    its addresses or its CI secrets."""
+    dev = (PID, DB, API_HOST, WEB_HOST) + tuple(SECRETS)
+    out = []
+    for name, a, read_only in calls:
+        for v in a.values():
+            words = set(v.replace(",", " ").split())
+            if words & set(dev) or "@%s." % PID in v:
+                out.append((name, a))
+    return out
+
+
+class TestHomTakenOut(unittest.TestCase):
+    def test_it_is_removed_on_hom_s_names_alone(self):
+        h = hom_run()
+        self.assertEqual(h.result.status, "updated", h.lines)
+        writes = [(n, a) for n, a, ro in h.calls if not ro]
+        self.assertTrue(writes)
+        self.assertEqual(dev_names_in(h.calls), [])
+        secrets = called_with(h, "github_variables-remove")
+        self.assertEqual([c.get("environment") for c in secrets], ["hom"])
+        self.assertEqual([c["projectId"] for c in deleted(h)], [HOM_PID])
+        hosts = [c["hosts"] for c in called_with(h, "cloudflare_record-remove")]
+        self.assertEqual(hosts, [",".join(sorted(HOM_HOSTS))])
+        self.assertEqual([c["projectId"] for c in called_with(h, "gcp_address-remove")],
+                         [HOM_PID])
+        dbs = [c.get("environment") for c in called_with(h, "gcp-cloud-sql_database-remove")]
+        self.assertEqual(dbs, ["hom"])
+        self.assertIn("Removed the database demo_hom.", h.lines)
+
+    def test_dev_s_secrets_call_is_today_s(self):
+        h = run()
+        self.assertEqual([sorted(c) for c in called_with(h, "github_variables-remove")],
+                         [["mode", "name", "owner"]])
+
+    def test_env_dev_never_confirms_hom(self):
+        for arg in (ENV, BOTH, "%s,%s" % (ENV, HOM_DB), HOM_DB):
+            h = hom_run(args={"confirmRemove": arg})
+            self.assertEqual([c for c in h.calls if not c[2]
+                              and c[0] != "gcp_deploy-setup"], [], arg)
+            self.assertNotEqual(h.result.status, "updated", arg)
+
+    def test_env_hom_never_confirms_dev(self):
+        for arg in (HOM, HOM_BOTH, "%s,%s" % (HOM, DB)):
+            h = run(args={"confirmRemove": arg})
+            self.assertEqual(deleted(h), [], arg)
+            self.assertEqual([c for c in h.calls if not c[2]
+                              and c[0] != "gcp_deploy-setup"], [], arg)
+
+    def test_only_its_own_names_are_a_removal(self):
+        self.assertEqual(skill.remove_argument("env:hom,demo_hom"), [HOM, HOM_DB])
+        self.assertNotEqual(skill.remove_argument("env:dev"), skill.remove_argument("env:hom"))
+
+    def test_the_gate_holds_hom_s_project(self):
+        held = (
+            {"github_variables-remove": hom_secrets(
+                dict([(n, "removed") for n in HOM_SECRETS[:3]]
+                     + [(HOM_SECRETS[3], "failed")]))},
+            {"cloudflare_record-remove": records_removed(
+                {HOM_API: "removed", HOM_WEB: "failed"})},
+            {"gcp-cloud-sql_database-remove": [hom_database("failed", "failed")]},
+            {"gcp-cloud-sql_access-remove": [access("users", {"web": "removed"}),
+                                             access("roles", {"web": "failed"})]})
+        for over in held:
+            h = hom_run(a=hom_answers(**over))
+            self.assertEqual(deleted(h), [], over)
+            self.assertEqual(dev_names_in(h.calls), [], over)
+
+    def test_the_gate_on_a_project_the_plan_did_not_read_removable(self):
+        for word in ("blocked", "kept"):
+            h = hom_run(plan=HomOutPlan(hom=hom_plan(project=word)))
+            self.assertEqual(deleted(h), [], word)
+
+    def test_never_from_a_plan_not_merged(self):
+        for hom in (hom_plan(when="proposed"), hom_plan(when=None),
+                    hom_plan(copy_environments=("dev", "hom"), when="proposed")):
+            h = hom_run(plan=HomOutPlan(hom=hom))
+            self.assertEqual([n for n, _, ro in h.calls if not ro], [])
+            self.assertIsNone(h.carry["removal"])
+
+    def test_nothing_in_a_gcp_project_that_is_not_hom_s(self):
+        # As dev's (6.1c-2): a project id that is not hom's is never taken; nothing in a
+        # GCP project is removed without it, and nothing of dev is touched.
+        for pid in (PID, SHARED, "aleogr-hom-other-cd34", None):
+            h = hom_run(plan=HomOutPlan(hom=hom_plan(project_id=pid)))
+            self.assertEqual(deleted(h), [], pid)
+            self.assertEqual(h.called("gcp_address-remove"), [], pid)
+            self.assertEqual(h.called("gcp-cloud-sql_access-remove"), [], pid)
+            self.assertEqual(dev_names_in(h.calls), [], pid)
+            self.assertEqual(h.carry["removal"]["environment"]["projectId"], None, pid)
+
+    def test_its_database_is_unused_only_when_the_copy_no_longer_declares_hom(self):
+        h = hom_run(plan=HomOutPlan(hom=hom_plan(copy_environments=("dev", "hom"))))
+        self.assertEqual(called_with(h, "gcp-cloud-sql_database-remove"), [])
+        self.assertEqual(deleted(h), [])
+
+
+class TestHomCarry(unittest.TestCase):
+    def carry(self, **e):
+        c = skill.new_carry()
+        c["environment"] = "hom"
+        E = skill.new_environment("hom", HOM_PID, sorted(HOM_HOSTS), list(HOM_SECRETS),
+                                  "removable")
+        E.update(e)
+        c["removal"] = skill.new_removal(copy.deepcopy(WEB), HOM_DB, False, E)
+        return c
+
+    def test_hom_not_declared_holds_its_removal_alone(self):
+        self.assertIsNotNone(skill._valid_carry(self.carry(), ["dev"]))
+        self.assertIsNotNone(skill._valid_carry(self.carry(), ["dev", "hom"]))
+        self.assertIsNotNone(skill._valid_carry(self.carry()))
+
+    def test_anything_else_of_hom_not_declared_is_refused(self):
+        for key, v in (("project", {"id": HOM_PID, "how": "found"}), ("apisEnabled", True),
+                       ("apisTries", 2), ("apisPolled", True),
+                       ("componentsRemoved", [{"component": "web", "service": "removed",
+                                               "account": None}])):
+            c = self.carry()
+            c[key] = v
+            self.assertIsNone(skill._valid_carry(c, ["dev"]), key)
+        c = self.carry()
+        c["removal"] = None
+        self.assertIsNone(skill._valid_carry(c, ["dev"]))
+        c = self.carry()
+        c["removal"]["environment"] = None
+        self.assertIsNone(skill._valid_carry(c, ["dev"]))
+
+    def test_the_removal_is_of_the_carry_s_environment(self):
+        c = self.carry()
+        c["removal"]["environment"]["name"] = "dev"
+        self.assertIsNone(skill._valid_carry(c, ["dev"]))
+        c = self.carry()
+        c["environment"] = "dev"
+        self.assertIsNone(skill._valid_carry(c, ["dev"]))
+        c = self.carry(secrets=list(SECRETS))
+        self.assertIsNone(skill._valid_carry(c, ["dev"]))
+        c = self.carry(projectId=PID)
+        self.assertIsNone(skill._valid_carry(c, ["dev"]))
+        for environment in ("prd", "", None):
+            c = self.carry()
+            c["environment"] = environment
+            self.assertIsNone(skill._valid_carry(c, ["dev"]), environment)
+
+    def test_dev_s_removal_never_holds_hom_s_names(self):
+        c = skill.new_carry()
+        E = skill.new_environment("dev", HOM_PID, sorted(HOSTS), list(SECRETS), "removable")
+        c["removal"] = skill.new_removal({}, None, False, E)
+        self.assertIsNone(skill._valid_carry(c))
+        E = skill.new_environment("dev", PID, sorted(HOSTS), list(HOM_SECRETS), "removable")
+        c["removal"] = skill.new_removal({}, None, False, E)
+        self.assertIsNone(skill._valid_carry(c))
+
+
+class TestHomAfterDev(unittest.TestCase):
+    """may_enter_next with an environment taken out: never while something of an earlier
+    one is open."""
+
+    def apply(self, carry):
+        a = TestApplyOf({"confirmRemove": HOM_BOTH}, FakeCtx(), carry)
+        a.first = a.source = HomOutPlan()
+        return a
+
+    def test_hom_is_after_dev(self):
+        a = self.apply(skill.new_carry())
+        self.assertEqual(a.order(), ["dev", "hom"])
+        self.assertEqual(a.taken_out(), ["hom"])
+
+    def test_dev_open_holds_hom(self):
+        for key, v in (("project", {"id": PID, "how": "created"}), ("apisEnabled", True)):
+            c = skill.new_carry()
+            c[key] = v
+            a = self.apply(c)
+            self.assertIs(a.go_to("hom", False), False, key)
+            self.assertEqual(c["environment"], "dev")
+        c = skill.new_carry()
+        c["removal"] = skill.new_removal({"web": ["service"]}, None, False)
+        a = self.apply(c)
+        self.assertIs(a.go_to("hom", False), False)
+
+    def test_dev_with_nothing_open_lets_hom_in(self):
+        c = skill.new_carry()
+        a = self.apply(c)
+        self.assertIs(a.go_to("hom", False), True)
+        self.assertEqual(c["environment"], "hom")
+
+    def test_a_later_command_in_hom_passes_dev_over(self):
+        c = TestHomCarry().carry()
+        a = self.apply(c)
+        self.assertIsNone(a.go_to("dev", True))
+        self.assertIsNone(a.go_to("dev", False))
+        self.assertEqual(c["environment"], "hom")
+        self.assertIs(a.go_to("hom", False), True)
+
+    def test_hom_s_removal_waits_for_dev_s_open_work(self):
+        c = skill.new_carry()
+        c["project"] = {"id": PID, "how": "created"}
+        h = Harness([HomOutPlan(), hom_closing()], hom_answers(),
+                    args={"confirmRemove": HOM_BOTH}, carry=c)
+        a = TestApplyOf(h.args, h.ctx, c, plan_fn=h.plan, call_fn=h.call)
+        a.first = a.source = h.plan({})
+        a.removal_step()
+        self.assertEqual([n for n, _, ro in h.calls if not ro], [])
+        self.assertEqual(c["environment"], "dev")
+
+
+class TestApplyOf(skill.Apply):
+    def table_lines(self, plan):
+        return ["<table>"]

@@ -2412,9 +2412,10 @@ WRITE_TOOLS["cloudflare_record-add"] = "curl"
 #   id> --quiet`, `<project id>` the GCP project of an environment of `<project>` and the
 #   package a component's name (_package_remove_check);
 # - github_variables-remove (stage 6.1c-2): `gh api -i -X DELETE
-#   repos/<owner>/<repo>/actions/secrets/<name>`, `<name>` one of the four CI secrets the
-#   tooling sets (CI_SECRET_NAMES) and no other (_secret_remove_check): never a fifth
-#   secret, a variable, `gh secret delete` or another path of the repository;
+#   repos/<owner>/<repo>/actions/secrets/<name>`, `<name>` one of the eight CI secrets
+#   the tooling sets (the four of each environment, ci_secret_names; stage 6.3c) and no
+#   other (_secret_remove_check): never a ninth secret, a variable, `gh secret delete` or
+#   another path of the repository;
 # - gcp_environment-remove (stage 6.1c-2): `gcloud projects delete <project id> --quiet`,
 #   `<project id>` the GCP project of a project's environment,
 #   `aleogr-<dev|hom|prd>-<project>-<random>` (_project_remove_check): never the shared
@@ -2569,12 +2570,12 @@ def _package_remove_check(args):
     return None
 
 
-# The four Actions secrets the tooling sets in a project's repository (project-apply,
-# through github_variables-set kind=secrets): the only ones github_variables-remove
-# names, reads as its own or deletes.
+# The four Actions secrets the tooling sets in a project's repository for dev
+# (project-apply, through github_variables-set kind=secrets): with the four of hom below,
+# the only ones github_variables-remove names, reads as its own or deletes.
 CI_SECRET_NAMES = ("GCP_PROJECT_ID", "GCP_WIF_PROVIDER", "GCP_CI_ACCOUNT", "GCP_IMAGE_PATH")
-# The four of hom (stage 6.3a): their own names, so that dev's keep theirs. Until 6.3c
-# they are set only: a delete accepts CI_SECRET_NAMES alone.
+# The four of hom (stage 6.3a): their own names, so that dev's keep theirs. Since 6.3c
+# a delete accepts them too (_secret_remove_check: the eight names and no other).
 _CI_SECRET_NAMES_HOM = ("GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT",
                         "GCP_HOM_IMAGE_PATH")
 
@@ -2594,13 +2595,14 @@ _SECRET_PATH = "repos/" + _OWNER_RE + "/" + _NAME_RE + "/actions/secrets/"
 
 def _secret_remove_check(args):
     """The delete of github_variables-remove: the path is a repository's Actions secret
-    and its last segment is one of the four names the tooling sets (CI_SECRET_NAMES),
-    written exactly so."""
+    and its last segment is one of the eight names the tooling sets (the four of dev,
+    CI_SECRET_NAMES, and the four of hom), written exactly so. Which four a call names is
+    the skill's rule (its argument `environment`); this shape accepts the eight."""
     path = _arg(4)(args) or ""
     if re.fullmatch(_SECRET_PATH + "[A-Z][A-Z0-9_]{0,63}", path) is None:
         return "the path is not an Actions secret of a repository"
-    if path.rsplit("/", 1)[1] not in CI_SECRET_NAMES:
-        return "the secret is not one of the four the tooling sets"
+    if path.rsplit("/", 1)[1] not in CI_SECRET_NAMES + _CI_SECRET_NAMES_HOM:
+        return "the secret is not one of the eight the tooling sets"
     return None
 
 

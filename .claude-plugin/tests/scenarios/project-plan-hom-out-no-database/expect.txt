@@ -1,0 +1,15 @@
+# Stage 6.3c: hom is no longer declared and its GCP project is found, with its addresses
+# and its CI secrets; on the shared platform nothing of it is left (no role, no database
+# user, no database demo_hom: the instance runs and was read). One name stands for the
+# environment, with no database: confirmRemove=env:hom.
+CALLED ^projects get-iam-policy aleogr-shared-ab12 --format=json$
+CALLED ^sql databases list --instance=aleogr-shared --project=aleogr-shared-ab12
+OUTPUT ^\| environment hom \| taken out \| remove \|$
+OUTPUT ^This plan removes the environment hom: its addresses \(demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\), the CI secrets of the repository and the GCP project aleogr-hom-demo-ab12, with every service, account and image in it: project-apply runs it only with confirmRemove=env:hom\.$
+OUTPUT ^Google keeps a deleted GCP project for 30 days\.$
+OUTPUT "removes": \["env:hom"\]$
+OUTPUT "removal": \{ "pieces": \{\}, "database": null, "start": false, "environment": \{ "name": "hom", "hosts": \["demo-api-hom\.aleogr\.dev", "demo-hom\.aleogr\.dev"\], "pieces": \{\}, "secrets": \["GCP_HOM_PROJECT_ID", "GCP_HOM_WIF_PROVIDER", "GCP_HOM_CI_ACCOUNT", "GCP_HOM_IMAGE_PATH"\], "project": "removable" \} \}
+OUTPUT "status": "would-update"
+OUTPUT_NOT demo_hom|the database access|This plan removes the database|starts the shared instance|stays|needs attention
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+RESULT_NOT aleogr-shared-ab12|demo-web@|\.iam"

@@ -1,0 +1,15 @@
+# Stage 6.3c: an account of the GCP project of hom (the CI's) holds a role on the shared
+# project that is not one the tooling gives, so no skill removes it. The check keeps the
+# project, the plan removes no role, and says the skill's sentence; the rest of hom is
+# still removed under confirmRemove=env:hom,demo_hom. The instance runs and was read: web
+# has no database user and no role any more, and demo_hom is there.
+CALLED ^projects get-iam-policy aleogr-shared-ab12 --format=json$
+OUTPUT ^\| environment hom \| taken out \| remove \|$
+OUTPUT ^This plan removes the environment hom: its addresses \(demo-api-hom\.aleogr\.dev, demo-hom\.aleogr\.dev\) and the CI secrets of the repository: project-apply runs it only with confirmRemove=env:hom,demo_hom\.$
+OUTPUT ^This plan removes the database demo_hom, after a copy kept 30 days: project-apply runs it only with confirmRemove=env:hom,demo_hom\.$
+OUTPUT ^The GCP project stays until the roles of its accounts on the shared platform are removed\.$
+OUTPUT "project": "kept"
+OUTPUT "pieces": \{\}, "secrets"
+OUTPUT_NOT Google keeps a deleted GCP project|with every service, account and image in it|needs attention|the database access
+NOT_CALLED delete|create|add-iam-policy-binding|remove-iam-policy-binding|set-iam-policy|^sql (export|import|instances (patch|restart))|^run (deploy|services update)|^gh api .*-X|^gh (secret|variable) (set|delete|remove)
+RESULT_NOT aleogr-shared-ab12|demo-ci@aleogr-hom|storage\.objectViewer

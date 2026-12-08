@@ -1036,8 +1036,8 @@ class TestSqlDone(unittest.TestCase):
 
 
 class TestCiSecretNames(unittest.TestCase):
-    """Stage 6.3a: the four CI secrets of each environment, in order; a delete still
-    accepts dev's alone."""
+    """Stage 6.3a: the four CI secrets of each environment, in order; since stage 6.3c a
+    delete accepts the eight, and no other name."""
 
     def test_the_two_sets_in_order(self):
         self.assertIs(common.ci_secret_names("dev"), common.CI_SECRET_NAMES)
@@ -1056,15 +1056,18 @@ class TestCiSecretNames(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     common.ci_secret_names(environment)
 
-    def test_the_delete_still_refuses_a_name_of_hom(self):
-        for name in common.ci_secret_names("hom"):
+    def test_the_delete_accepts_the_eight_names_and_no_other(self):
+        def argv(name):
+            return ["gh", "api", "-i", "-X", "DELETE",
+                    "repos/example-org/example-repo/actions/secrets/" + name]
+        for name in common.ci_secret_names("dev") + common.ci_secret_names("hom"):
             with self.subTest(name=name):
-                argv = ["gh", "api", "-i", "-X", "DELETE",
-                        "repos/example-org/example-repo/actions/secrets/" + name]
-                self.assertIsNotNone(common.write_refusal("github_variables-remove", argv))
-        argv = ["gh", "api", "-i", "-X", "DELETE",
-                "repos/example-org/example-repo/actions/secrets/GCP_PROJECT_ID"]
-        self.assertIsNone(common.write_refusal("github_variables-remove", argv))
+                self.assertIsNone(common.write_refusal("github_variables-remove", argv(name)))
+        for name in ("GCP_PRD_PROJECT_ID", "GCP_HOM_REGION", "GCP_HOM_PROJECT_ID0",
+                     "gcp_hom_project_id", "OTHER_TOKEN"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(
+                    common.write_refusal("github_variables-remove", argv(name)))
 
 
 class TestTheWritesOfAPromotion(unittest.TestCase):

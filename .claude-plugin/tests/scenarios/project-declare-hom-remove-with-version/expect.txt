@@ -1,0 +1,16 @@
+# Stage 6.3c: hom with no tenants and the version project-promote wrote: the version
+# leaves with it, and the answer names it by its first seven characters. The components
+# keep their keys; the file is the file of a declaration that never had hom.
+# A model scenario of stage 6.3c (the declaration loses hom).
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.hom\.$
+OUTPUT ^The environment .hom. left the declaration\.$
+OUTPUT ^The version bbbbbbb promoted to hom left with it\.$
+OUTPUT_NOT The component .* lost
+OUTPUT ^Nothing is removed in the cloud by this: /aleogr:project-apply confirm=yes proposes the change, and after the merge shows what it would remove\.$
+OUTPUT "changes": \["environments\.hom"\]
+FILE .aleogr/project.json "database": true
+FILE .aleogr/project.json "address": "project", "public": true
+SAME_FILE .aleogr/project.json .claude-plugin/tests/scenarios/project-declare-hom-remove-then-dev/files/.aleogr/project.json
+FILE_NOT .aleogr/project.json hom|bbbbbbb
+NOT_CALLED .
