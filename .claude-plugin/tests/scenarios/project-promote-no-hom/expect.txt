@@ -1,0 +1,8 @@
+# The declaration declares dev only: there is no hom to promote to. Failed before the plan,
+# with no call at all and nothing written; the next command declares hom.
+OUTPUT ^The declaration \.aleogr/project\.json does not declare hom\. Nothing was changed\.$
+OUTPUT ^declare hom with /aleogr:project-declare environment=hom, propose and make it with /aleogr:project-apply confirm=yes, then run /aleogr:project-promote$
+OUTPUT "status": "failed"
+NOT_CALLED .
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 

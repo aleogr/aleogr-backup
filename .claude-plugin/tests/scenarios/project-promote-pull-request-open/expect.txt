@@ -1,0 +1,12 @@
+# A tooling pull request is open: it is merged first (the plan's own item), then this skill runs
+# again. Refused before the read of the run of ci.yml; nothing is written or proposed.
+OUTPUT ^This folder is not the head of the default branch with no change of its own \(proposed in pull request #4\): a promotion is made only from that head\. Nothing was changed\.$
+OUTPUT ^merge https://github\.com/example-org/demo/pull/4, then run /aleogr:project-apply confirm=yes, then run /aleogr:project-promote$
+OUTPUT "status": "pending"
+NOT_CALLED actions/workflows/ci\.yml/runs
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+FILE_NOT .github/workflows/ci.yml -hom:
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

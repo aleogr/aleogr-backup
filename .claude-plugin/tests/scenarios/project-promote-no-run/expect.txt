@@ -1,0 +1,12 @@
+# Everything else is ready, but ci.yml has no run on a push to main: the promotion waits for
+# the run of the head 1111111. Nothing is written, nothing is proposed.
+OUTPUT ^The workflow ci\.yml has no run on a push to main: the commit 1111111 is promoted only once its run has ended in success\. Nothing was changed\.$
+OUTPUT ^wait for the run of ci\.yml on the commit 1111111 to end in success, then run /aleogr:project-promote$
+OUTPUT "status": "pending"
+OUTPUT "commit": null
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+FILE_NOT .github/workflows/ci.yml -hom:
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

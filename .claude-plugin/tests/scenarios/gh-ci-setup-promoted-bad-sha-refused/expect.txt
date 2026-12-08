@@ -1,0 +1,5 @@
+NOT_CALLED ^gh
+NO_FILE .github/workflows/ci.yml
+OUTPUT "status": "failed"
+OUTPUT promoted is not valid: it must be a full commit id
+OUTPUT_NOT AAAAAAAAAA

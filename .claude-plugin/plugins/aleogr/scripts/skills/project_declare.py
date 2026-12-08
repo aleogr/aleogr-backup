@@ -554,7 +554,7 @@ def check_args(args, data, defaults):
                                     % (args["environment"], _code(others)))
                 if args["environment"] == "hom":
                     problems.append(REMOVE_HOM)
-                elif "hom" in _declared(data):
+                elif "hom" in _declared(data)[0]:
                     problems.append(REMOVE_DEV_BEFORE_HOM)
         elif args["remove"] != "yes":
             problems.append(REMOVE_VALUE % args["remove"])
@@ -777,7 +777,7 @@ def build(args, data, defaults):
                 names = [t for t in names if t != tenant]
             elif tenant not in names:
                 names.append(tenant)
-        declared[env] = names
+        declared[0][env] = names
         out["environments"] = _environments(declared)
         if "cloud" not in out:
             out["cloud"] = {"provider": defaults.raw("cloud.provider"),
@@ -803,17 +803,30 @@ def build(args, data, defaults):
 
 def _declared(d):
     """{environment: its tenants} of the declaration `d` (or None), for each environment it
-    declares."""
+    declares, and {environment: its version} of those that have one (only `hom`: the
+    commit project-promote wrote, which no argument of project-declare changes)."""
     envs = (d or {}).get("environments") or {}
-    return dict((e, PP.tenants(d, e)) for e in ENVIRONMENTS if e in envs)
+    tenants = dict((e, PP.tenants(d, e)) for e in ENVIRONMENTS if e in envs)
+    versions = dict((e, envs[e]["version"]) for e in ENVIRONMENTS
+                    if isinstance(envs.get(e), dict) and "version" in envs[e])
+    return tenants, versions
 
 
 def _environments(declared):
-    """The key `environments`: each declared environment ({environment: tenants}), `dev`
-    before `hom`, with its tenants in the order they were added; an empty list is never
-    written (the environment is then `{}`)."""
-    return dict((e, {"tenants": list(declared[e])} if declared[e] else {})
-                for e in ENVIRONMENTS if e in declared)
+    """The key `environments`: each declared environment (`declared` as _declared gives
+    it), `dev` before `hom`, with its tenants in the order they were added and then its
+    version, when it has one; an empty list is never written (the environment is then
+    `{}`)."""
+    tenants, versions = declared
+    out = {}
+    for e in ENVIRONMENTS:
+        if e not in tenants:
+            continue
+        env = {"tenants": list(tenants[e])} if tenants[e] else {}
+        if e in versions:
+            env["version"] = versions[e]
+        out[e] = env
+    return out
 
 
 def canonical(d):
@@ -821,7 +834,8 @@ def canonical(d):
     the canonical form writes: $schema always, topics sorted, components sorted by name
     and only when there are some, a component's database only when true, its address
     (after the database) only when it has one, its public (last) only when true, an
-    environment's tenants only when it has some, in the order they were added."""
+    environment's tenants only when it has some, in the order they were added, and its
+    version (after them) only when it has one."""
     repo = d["repo"]
     out = {"$schema": SCHEMA, "version": 1, "name": d["name"]}
     out["repo"] = {
@@ -950,12 +964,17 @@ def changes(old, new):
             out.append("cloud")
         elif new["cloud"].get("root") != old["cloud"].get("root"):
             out.append("cloud.root")
-    envs_before, envs_after = _declared(old), _declared(new)
+    (envs_before, versions_before), (envs_after, versions_after) = \
+        _declared(old), _declared(new)
     for e in ENVIRONMENTS:
         if (e in envs_before) != (e in envs_after):
             out.append("environments.%s" % e)
-        elif e in envs_after and envs_before[e] != envs_after[e]:
+            continue
+        if e in envs_after and envs_before[e] != envs_after[e]:
             out.append("environments.%s.tenants" % e)
+        # No argument of project-declare changes the version: a difference is said here.
+        if e in envs_after and versions_before.get(e) != versions_after.get(e):
+            out.append("environments.%s.version" % e)
     if old.get("notes") != new.get("notes"):
         out.append("notes")
     return out

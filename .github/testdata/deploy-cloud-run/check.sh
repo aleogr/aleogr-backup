@@ -13,7 +13,11 @@
 #     runs with the base repository's rights, a create of the service or a
 #     change of who may reach it, `secrets: inherit`, a whole-context dump);
 #   - the top-level keys are `name`, `on`, `permissions`, `jobs`; `on` holds
-#     only `workflow_call`, with exactly the four inputs and the four secrets;
+#     only `workflow_call`, with exactly the five inputs (four required
+#     strings and `ref`, an optional string defaulting to '') and the four
+#     secrets;
+#   - the job's concurrency group is deploy-<service>, with `-promoted` added
+#     when `ref` is given, never cancelled;
 #   - `permissions` is `contents: read`, `id-token: write`, at the top and on
 #     the one job; the job has only the expected keys (no `if`, no `uses`);
 #   - the job has exactly eight steps: the masking and validation script,
@@ -23,12 +27,15 @@
 #   - every action step's `id`, `with` and `env` are exactly the reviewed
 #     ones (no other key, no other expression): so the build writes no
 #     summary, uploads no build record, makes no annotation, and Buildx is
-#     not cached;
+#     not cached; the checkout takes `ref`, and the image is tagged with `ref`
+#     when given, else with the caller's commit;
 #   - no `run:` script holds `${{`, a line continuation or an `add-mask` with
 #     no value; all scripts together invoke `gcloud` once;
 #   - `secrets` is read only as one of the four names;
 #   - the two scripts and their `env` are exactly the reviewed text below, so
-#     the digest test precedes the update and the update is the last command.
+#     `ref`, when not empty, is checked as 40 lowercase hexadecimal characters
+#     before anything else, the digest test precedes the update and the update
+#     is the last command.
 #
 # What it cannot prove: how GitHub, the runner or the actions behave at run
 # time (that a value passed as a secret is masked, that an action's defaults
@@ -125,7 +132,9 @@ if len(documents) != 1 or not isinstance(documents[0], dict):
     finish()
 doc = documents[0]
 
-INPUTS = {"working-directory", "service", "region", "image-name"}
+REQUIRED_INPUTS = {"working-directory", "service", "region", "image-name"}
+OPTIONAL_INPUTS = {"ref": {"type": "string", "required": False, "default": ""}}
+INPUTS = REQUIRED_INPUTS | set(OPTIONAL_INPUTS)
 SECRETS = {"project-id", "workload-identity-provider", "service-account", "image-path"}
 PERMISSIONS = {"contents": "read", "id-token": "write"}
 
@@ -153,7 +162,12 @@ for name in sorted(set(inputs) & SECRETS):
 if set(inputs) != INPUTS:
     fail(f"the inputs are {sorted(inputs)}, expected {sorted(INPUTS)}")
 for name, spec in inputs.items():
-    if spec.get("type") != "string" or spec.get("required") is not True:
+    if not isinstance(spec, dict):
+        fail(f"the input {name} is not a mapping")
+    elif name in OPTIONAL_INPUTS:
+        if {k: v for k, v in spec.items() if k != "description"} != OPTIONAL_INPUTS[name]:
+            fail(f"the input {name} is not an optional string with default ''")
+    elif spec.get("type") != "string" or spec.get("required") is not True:
         fail(f"the input {name} is not a required string")
 if set(secrets) != SECRETS:
     fail(f"the secrets are {sorted(secrets)}, expected {sorted(SECRETS)}")
@@ -202,10 +216,12 @@ if set(job) != JOB_KEYS:
     fail(f"the job's keys are {sorted(job)}, expected {sorted(JOB_KEYS)}")
 if job.get("permissions") != PERMISSIONS:
     fail("the job's permissions are not exactly contents: read, id-token: write")
-if job.get("concurrency") != {"group": "deploy-${{ inputs.service }}", "cancel-in-progress": False}:
-    fail("the job's concurrency is not deploy-<service>, never cancelled")
+GROUP = "deploy-${{ inputs.service }}${{ inputs.ref != '' && '-promoted' || '' }}"
+if job.get("concurrency") != {"group": GROUP, "cancel-in-progress": False}:
+    fail("the job's concurrency is not deploy-<service>, with -promoted for a ref, never cancelled")
 
 # 6. Steps.
+TAG = "${{ secrets.image-path }}/${{ inputs.image-name }}:${{ inputs.ref != '' && inputs.ref || github.sha }}"
 EXPECTED_USES = [
     None,
     "actions/checkout",
@@ -258,16 +274,18 @@ if build.get("id") != "build" or build_with.get("push") is not True:
     fail("the build step must have id 'build' and push: true")
 if build_with.get("context") != "${{ inputs.working-directory }}":
     fail("the build context must be the working directory")
-if build_with.get("tags") != "${{ secrets.image-path }}/${{ inputs.image-name }}:${{ github.sha }}":
-    fail("the build must tag <image-path>/<image-name>:<commit SHA>")
+if build_with.get("tags") != TAG:
+    fail("the build must tag <image-path>/<image-name>:<ref, or the commit SHA without ref>")
 if (steps[1].get("with") or {}).get("persist-credentials") is not False:
     fail("checkout must have persist-credentials: false")
+if (steps[1].get("with") or {}).get("ref") != "${{ inputs.ref }}":
+    fail("checkout must have ref: ${{ inputs.ref }}")
 
 # Every action step's `id`, `with` and `env` exactly as reviewed: no other key,
 # no other expression (the login's registry and password, auth's identity,
 # the build's context and tags all hold or reach the credential).
 ACTION_STEPS = {
-    1: (None, {"persist-credentials": False}, None),
+    1: (None, {"persist-credentials": False, "ref": "${{ inputs.ref }}"}, None),
     2: ("auth", {
         "token_format": "access_token",
         "workload_identity_provider": "${{ secrets.workload-identity-provider }}",
@@ -284,7 +302,7 @@ ACTION_STEPS = {
         "push": True,
         "provenance": False,
         "sbom": False,
-        "tags": "${{ secrets.image-path }}/${{ inputs.image-name }}:${{ github.sha }}",
+        "tags": TAG,
     }, {
         "DOCKER_BUILD_SUMMARY": False,
         "DOCKER_BUILD_RECORD_UPLOAD": False,
@@ -328,6 +346,7 @@ MASK_ENV = {
     "SERVICE": "${{ inputs.service }}",
     "REGION": "${{ inputs.region }}",
     "IMAGE_NAME": "${{ inputs.image-name }}",
+    "REF": "${{ inputs.ref }}",
 }
 MASK_RUN = r'''if [ -z "$PROJECT_ID" ] || [ -z "$SERVICE_ACCOUNT" ] || [ -z "$WIF_PROVIDER" ] || [ -z "$IMAGE_PATH" ]; then
   echo "::error::An identifier is empty."
@@ -360,6 +379,10 @@ if [[ ! "$REGION" =~ ^[a-z]+-[a-z]+[0-9]{1,2}$ ]]; then
   echo "::error::The input region is not a valid region."
   exit 1
 fi
+if [ -n "$REF" ] && [[ ! "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "::error::The input ref is not a full commit id."
+  exit 1
+fi
 '''
 DEPLOY_ENV = {
     "SERVICE": "${{ inputs.service }}",
@@ -376,7 +399,7 @@ fi
 
 first, last = steps[0], steps[-1]
 if first.get("env") != MASK_ENV:
-    fail("the first step's env is not the four secrets and four inputs")
+    fail("the first step's env is not the four secrets and five inputs")
 if first.get("run") != MASK_RUN:
     fail("the first step's script is not the reviewed masking and validation script")
 if last.get("env") != DEPLOY_ENV:

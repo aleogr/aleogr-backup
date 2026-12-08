@@ -1,0 +1,18 @@
+# hom has a version, aaaaaaa; the declaration at that commit declares api and web at today's
+# paths, and ci.yml is the version-3 file of that promotion (the hom jobs of api and web, the
+# ref of the commit). The plan reads the promotion (git show, git diff) and passes it to
+# github_ci-setup: the row ci is as declared against the version-3 file. Under `In hom:` the
+# version line names the commit; the block carries the promotion for project-apply.
+CALLED ^git show a{40}:\.aleogr/project\.json$
+CALLED ^git diff --name-only --no-renames a{40} HEAD$
+OUTPUT ^\| ci \| as declared \| none \|$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^In hom:$
+OUTPUT ^Version: aaaaaaa, the commit promoted to hom\.$
+OUTPUT_NOT ^In dev:
+OUTPUT "ciPromoted": "a{40}",$
+OUTPUT "ciPromotedComponents": \["api:services/api", "web:web"\],$
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}, "version": "a{40}",
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

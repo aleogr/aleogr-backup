@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "demo",
+  "repo": { "provider": "github", "owner": "example-org", "name": "example-repo" },
+  "components": [
+    { "name": "web", "stack": "go", "path": "web", "version": "1.27" },
+    { "name": "api", "stack": "go", "path": "api", "version": "1.27" }
+  ]
+}

@@ -1,0 +1,8 @@
+CALLED ^git rev-parse HEAD$
+CALLED ^git show b{40}:\.aleogr/project\.json$
+CALLED ^git diff --name-only --no-renames b{40} HEAD$
+NOT_CALLED ^gh
+OUTPUT "status": "unchanged"
+OUTPUT_NOT "run":
+OUTPUT "commit": \{ "sha": "b{40}", "components": \[\{ "name": "web", "path": "web" \}, \{ "name": "api", "path": "services/api" \}\], "why": null, "changed": \["web/main\.go"\] \}
+OUTPUT ^The commit bbbbbbb declares the components: web, api\.$

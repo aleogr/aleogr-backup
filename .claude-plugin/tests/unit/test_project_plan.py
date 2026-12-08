@@ -4204,5 +4204,234 @@ class TestTwoEnvironments(Base):
                          ["demo-web-dev.aleogr.dev", "demo-web-hom.aleogr.dev"])
 
 
+
+# ---------------------------------------------------------------------------
+# Stage 6.3b: the version of hom, its read, ci.yml's promotion and the lines of each
+# environment
+
+PROMOTED = "a" * 40
+API = {"name": "api", "stack": "go", "path": "services/api", "version": "1.27"}
+
+
+def promotion(components=None, why=None, sha=PROMOTED, status="unchanged"):
+    """github_promotion-describe's answer with commit=: `components` [(name, path)] of the
+    declaration at the commit (None: not read, with `why`)."""
+    listed = None if components is None else [{"name": n, "path": x} for n, x in components]
+    return res(status, head="b" * 40,
+               commit={"sha": sha, "components": listed, "why": why,
+                       "changed": None if components is None else []})
+
+
+class TestPromotion(Base):
+    def hom(self, components=(API, WEB), version=PROMOTED):
+        d = decl(list(components), environments=True)
+        d["environments"]["hom"] = {"version": version} if version else {}
+        return d
+
+    def answers(self, promoted=None, **over):
+        a = everything()
+        services = [{"component": n, "exists": True, "differences": [], "placeholder": False,
+                     "url": "https://demo-%s.run.app" % n} for n in ("api", "web")]
+        a["gcp_deploy-describe"] = res(services=services, missing=[], differing=[],
+                                       waiting=[])
+        a["gcp_deploy-list"] = res(services=[run_service("api"), run_service("web")],
+                                   policyUnread=[], accounts=[])
+        a["github_promotion-describe"] = promoted or promotion(
+            [("web", "web"), ("api", "api")])
+        a.update(over)
+        return a
+
+    def ci_calls(self, c):
+        return [args for name, args in c.calls if name == "github_ci-setup"]
+
+    def test_promoted_components_per_case(self):
+        r = reads(declaration=self.hom())
+        r.deploy_list = ["api", "web"]
+        # hom has a version: the components at the commit, each with its path then,
+        # sorted by name, whatever order the commit's declaration gives.
+        r.promotion = promotion([("web", "web"), ("api", "old/api")])
+        self.assertEqual(skill.promoted_components(r), ["api:old/api", "web:web"])
+        # A component the deploy list no longer lists (removed, or with no service)
+        # loses its job; one the commit does not declare (added after) has none.
+        r.promotion = promotion([("web", "web"), ("old", "old"), ("api", "services/api")])
+        r.deploy_list = ["web"]
+        self.assertEqual(skill.promoted_components(r), ["web:web"])
+        r.deploy_list = []
+        self.assertEqual(skill.promoted_components(r), [])
+        # The commit or its declaration not read, or another commit's answer: None.
+        r.deploy_list = ["api", "web"]
+        for bad in (promotion(None, why="the commit aaaaaaa is not in this folder"),
+                    promotion([("web", "web")], sha="c" * 40), None, res(head="b" * 40)):
+            r.promotion = bad
+            self.assertIsNone(skill.promoted_components(r), bad)
+        # hom with no version, or not declared: [] and nothing read.
+        for d in (self.hom(version=None), decl([API, WEB], environments=True)):
+            r = reads(declaration=d)
+            r.deploy_list = ["api", "web"]
+            self.assertEqual(skill.promoted_components(r), [])
+
+    def test_ci_args_is_the_one_shape(self):
+        d = skill.Declaration(self.hom())
+        promoted = (PROMOTED, ["web:web"])
+        self.assertEqual(skill.ci_args(d, "o/w", "main", [], promoted, "plan"), {
+            "owner": "example-org", "name": "demo",
+            "components": "api:services/api:go:1.27,web:web:go:1.27", "workflows": "o/w",
+            "defaultBranch": "main", "mode": "plan"})
+        self.assertEqual(skill.ci_args(d, "o/w", "main", ["api", "web"], promoted, "apply",
+                                       ref="latest"), {
+            "owner": "example-org", "name": "demo",
+            "components": "api:services/api:go:1.27,web:web:go:1.27", "workflows": "o/w",
+            "defaultBranch": "main", "deploy": "dev", "deployComponents": "api,web",
+            "project": "demo", "region": "us-central1", "promoted": PROMOTED,
+            "promotedComponents": "web:web", "ref": "latest", "mode": "apply"})
+        for none in (None, (PROMOTED, [])):
+            self.assertNotIn("promoted", skill.ci_args(d, "o/w", "main", ["web"], none, "plan"))
+
+    def test_the_plan_reads_the_promotion_and_passes_it(self):
+        p, c = self.plan(self.hom(), self.answers())
+        self.assertIsNone(p.failure)
+        skills = c.skills()
+        self.assertEqual(skills.count("github_promotion-describe"), 1)
+        self.assertLess(skills.index("github_promotion-describe"),
+                        skills.index("github_ci-setup"))
+        read = [a for n, a in c.calls if n == "github_promotion-describe"][0]
+        self.assertEqual(read, {"owner": "example-org", "name": "demo", "branch": "main",
+                                "commit": PROMOTED})
+        calls = self.ci_calls(c)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((calls[0]["promoted"], calls[0]["promotedComponents"]),
+                         (PROMOTED, "api:api,web:web"))
+        self.assertEqual(p.outputs["ciPromoted"], PROMOTED)
+        self.assertEqual(p.outputs["ciPromotedComponents"], ["api:api", "web:web"])
+        self.assertEqual(p.outputs["environments"]["hom"]["version"], PROMOTED)
+        self.assertEqual(list(p.outputs["environments"]["hom"])[:2], ["environment", "version"])
+        self.assertNotIn("ciPromoted", p.outputs["environments"]["hom"])
+        # What project-apply passes back reaches the same call (but for its mode).
+        o = p.outputs
+        again = skill.ci_args(skill.Declaration(self.hom()), p.reads.values["workflows"],
+                              o["defaultBranch"], o["ciDeployComponents"],
+                              (o["ciPromoted"], o["ciPromotedComponents"]), "plan")
+        self.assertEqual(again, calls[0])
+
+    def test_no_version_reads_no_promotion(self):
+        p, c = self.plan(self.hom(version=None), self.answers())
+        self.assertNotIn("github_promotion-describe", c.skills())
+        self.assertNotIn("promoted", self.ci_calls(c)[0])
+        self.assertNotIn("ciPromoted", p.outputs)
+        self.assertNotIn("ciPromotedComponents", p.outputs)
+        self.assertIsNone(p.outputs["environments"]["hom"]["version"])
+        self.assertIn(skill.NOT_PROMOTED_LINE, skill.answer_lines(p))
+        # A dev-only declaration: no read, no key, no version.
+        p, c = self.plan(decl([API, WEB], environments=True), self.answers())
+        self.assertNotIn("github_promotion-describe", c.skills())
+        self.assertNotIn("ciPromoted", p.outputs)
+        self.assertNotIn("version", p.outputs)
+
+    def test_a_promoted_commit_not_read_needs_attention(self):
+        why = "the commit aaaaaaa is not in this folder"
+        p, c = self.plan(self.hom(), self.answers(promotion(None, why=why)))
+        self.assertIsNone(p.failure)
+        self.assertEqual(self.rows(p)["ci"],
+                         ("needs attention: the promoted commit aaaaaaa cannot be read",
+                          "fix by hand"))
+        self.assertIn({"item": "ci", "reason": "manual",
+                       "how": skill.PROMOTED_UNREADABLE_HOW % why}, p.pending)
+        self.assertNotIn("promoted", self.ci_calls(c)[0])
+        self.assertEqual((p.outputs["ciPromoted"], p.outputs["ciPromotedComponents"]),
+                         (None, None))
+        self.assertEqual(p.status, "pending")
+        lines = skill.answer_lines(p)
+        self.assertIn("%s. The owner does this by hand: project-apply does not."
+                      % (skill.PROMOTED_UNREADABLE_HOW % why).capitalize(), lines)
+
+    def test_a_failed_read_of_the_promotion_fails_the_plan(self):
+        failed = res("failed", answer=["The head of this folder could not be read: x."],
+                     head=None)
+        p, c = self.plan(self.hom(), self.answers(failed))
+        self.assertEqual((p.status, p.failure.item, p.failure.sentence),
+                         ("failed", "ci", "The head of this folder could not be read: x."))
+        self.assertNotIn("github_ci-setup", c.skills())
+
+    def test_an_empty_promotion_passes_none(self):
+        # The commit declares only components that no longer get a deploy job.
+        p, c = self.plan(self.hom(), self.answers(promotion([("old", "old")])))
+        self.assertNotIn("promoted", self.ci_calls(c)[0])
+        self.assertEqual((p.outputs["ciPromoted"], p.outputs["ciPromotedComponents"]),
+                         (None, []))
+        self.assertEqual(self.rows(p)["ci"], ("as declared", "none"))
+
+    def test_deploy_list_reads_the_marker_of_version_3(self):
+        r = reads(declaration=self.hom())
+        for n in ("2", "3"):
+            r.local_ci_first = ("# aleogr-ci %s api:services/api:go:1.27,web:web:go:1.27 "
+                                "deploy=dev:api+web project=demo branch=main region=r%s"
+                                % (n, " promoted=%s hom=api:api" % PROMOTED if n == "3"
+                                   else ""))
+            self.assertEqual(skill.deploy_list(r), ["api", "web"], n)
+
+    # -- the lines under the table ------------------------------------------
+
+    def lines_of(self, data, answers):
+        p, _c = self.plan(data, answers)
+        self.assertIsNone(p.failure)
+        return skill._lines_under(p)
+
+    def test_each_environment_says_its_own_lines_under_its_heading(self):
+        route = {"item": "route", "reason": "manual", "how": "add the route"}
+        a = everything(database=True)
+        a["go_setup"] = res(route="manual", modules="present", pending=[route])
+        a["github_variables-set"] = res(status="would-update", set=["X"])
+        both = decl([WEB_DB], environments=True)
+        both["environments"]["hom"] = {}
+        route_line = skill.ROUTE_LINE % "web"
+        # dev only: as before 6.3b, no heading, the route among dev's lines.
+        self.assertEqual(self.lines_of(decl([WEB_DB], environments=True), a),
+                         [route_line, skill.SECRETS_LINE])
+        # dev and hom: the project's line first, then each environment's under its name.
+        self.assertEqual(self.lines_of(both, a),
+                         [route_line, "In dev:", skill.SECRETS_LINE, "In hom:",
+                          skill.NOT_PROMOTED_LINE, skill.SECRETS_LINE])
+        # Go to install is the project's line too.
+        a["go_setup"] = res(status="would-create", route="present", modules="would-add")
+        p, _c = self.plan(both, a, tools={"go": "missing"})
+        lines = skill._lines_under(p)
+        go_line = skill.GO_LINE % "web"
+        self.assertLess(lines.index(go_line), lines.index("In hom:"))
+        self.assertNotIn("In dev:", lines[:lines.index(go_line)])
+
+    def test_the_placeholder_line_of_hom_names_the_promotion(self):
+        a = self.answers()
+        services = [{"component": n, "exists": True, "differences": [], "placeholder": True,
+                     "url": "https://demo-%s.run.app" % n} for n in ("api", "web")]
+        a["gcp_deploy-describe"] = res(services=services, missing=[], differing=[],
+                                       waiting=["api", "web"])
+        self.assertEqual(self.lines_of(self.hom(), a), [
+            "In dev:", skill.WAITING_LINE % "api, web", "In hom:",
+            skill.VERSION_LINE % "aaaaaaa", skill.WAITING_PROMOTE_LINE % "api, web"])
+        self.assertEqual(self.lines_of(decl([API, WEB], environments=True), a),
+                         [skill.WAITING_LINE % "api, web"])
+
+    def test_with_nothing_to_say_hom_says_its_version(self):
+        self.assertEqual(self.lines_of(self.hom(), self.answers()),
+                         ["In hom:", "Version: aaaaaaa, the commit promoted to hom."])
+        self.assertEqual(self.lines_of(self.hom(version=None), self.answers()),
+                         ["In hom:", "Version: not promoted yet; /aleogr:project-promote "
+                          "proposes one."])
+
+    def test_a_dev_only_plan_says_its_lines_as_before(self):
+        # The lines of a dev-only plan are those of its one environment, whole, with no
+        # heading and no version, on the fixtures of this file that say something.
+        a = everything(database=True)
+        a["github_variables-set"] = res(status="would-update", set=["X"])
+        a["go_setup"] = res(route="manual", modules="present", pending=[])
+        for data in (decl([WEB_DB], environments=True), decl([WEB], environments=True),
+                     decl([WEB])):
+            p, _c = self.plan(data, a)
+            lines = skill._lines_under(p)
+            self.assertEqual(lines, skill.environment_lines(p, []) if data.get(
+                "environments") else [], data)
+            self.assertFalse([l for l in lines if l.startswith(("In ", "Version:"))])
+
+
 if __name__ == "__main__":
     unittest.main()

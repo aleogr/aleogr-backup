@@ -1,0 +1,10 @@
+NOT_CALLED commits/main
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web project=demo branch=main region=us-central1 promoted=a{40} hom=api:services/api\+web:web$
+FILE .github/workflows/ci.yml ^    uses: example-org/tooling/\.github/workflows/ci-go\.yml@3{40}$
+FILE .github/workflows/ci.yml ^    uses: example-org/tooling/\.github/workflows/deploy-cloud-run\.yml@3{40}$
+FILE .github/workflows/ci.yml ^  deploy-web-hom:$
+FILE .github/workflows/ci.yml ^      ref: "a{40}"$
+FILE_NOT .github/workflows/ci.yml b{40}
+OUTPUT "status": "updated"
+OUTPUT "ref": "3{40}"
+NOT_CALLED ^git (add|commit|push|-c credential)

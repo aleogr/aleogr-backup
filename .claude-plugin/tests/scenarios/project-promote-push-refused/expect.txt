@@ -1,0 +1,11 @@
+# Everything is written and committed in a local branch, but the push is refused: nothing
+# reached GitHub. The stop is said as project-apply says it (the files are in the local
+# branch, not in this folder), with this skill as the next command; nothing is restored.
+CALLED ^git commit -m Promote 1111111 to hom -- \.aleogr/project\.json \.github/workflows/ci\.yml$
+CALLED ^git -c credential\.helper= -c credential\.helper=!gh auth git-credential push -u origin aleogr/change-[a-z0-9]{6}$
+NOT_CALLED ^gh pr create
+OUTPUT ^The files written in this run are in the local branch aleogr/change-[a-z0-9]{6}, not in this folder\.$
+OUTPUT ; the generated files and the changed declaration are in the local branch aleogr/change-[a-z0-9]{6}, not in this folder: fix the cause, then run /aleogr:project-promote again$
+OUTPUT_NOT declare the components again|/aleogr:project-apply|put back
+OUTPUT "item": "declaration"
+OUTPUT "pullRequest": null

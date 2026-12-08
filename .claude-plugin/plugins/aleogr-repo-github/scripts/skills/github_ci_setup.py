@@ -36,6 +36,7 @@ def _shared():
 
 
 G = _shared()
+common = G.common
 
 CI_PATH = ".github/workflows/ci.yml"
 STACKS = ("go",)
@@ -54,23 +55,36 @@ COMPONENTS_WITHOUT_DEPLOY = ("deployComponents is given without deploy; give "
 UNKNOWN_DEPLOY_COMPONENT = "deployComponents names %s, which is not one of the components."
 SERVICE_NAME = ("The service name %s breaks the rule on service names (6 to 30 characters, "
                 "not ending with -); shorten the project or the component name.")
+PROMOTED_HALF = ("promoted and promotedComponents go together: give both, or leave both "
+                 "out.")
+PROMOTED_WITHOUT_DEPLOY = ("promoted is given without deploy; give deploy=<environment> as "
+                           "well, or leave promoted and promotedComponents out.")
+PROMOTED_WITH_HOM = ("promoted is given with deploy=hom; the promoted commit has its own "
+                     "deploy jobs to hom, so deploy names the environment of the default "
+                     "branch's head.")
+PROMOTED_NOT_A_COMMIT = ("promoted is not valid: it must be a full commit id of 40 "
+                         "characters of 0-9 and a-f.")
+UNKNOWN_PROMOTED_COMPONENT = ("promotedComponents names %s, which is not one of "
+                              "deployComponents.")
 NOT_NEEDED_HOW = ("remove .github/workflows/ci.yml by hand and propose the removal with a "
                   "pull request")
 
 _COMPONENT_NAME = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
-_PATH_PART = re.compile(r"^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_-])?$")
+_PATH_PART = re.compile(r"^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_-])?\Z")
 _VERSION = re.compile(r"^[0-9]+\.[0-9]+$")
 _BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
 _ENVIRONMENT = re.compile(r"^[a-z][a-z0-9]{0,19}$")
 _REGION = re.compile(r"^[a-z](?:[a-z0-9-]{0,28}[a-z0-9])?$")
 _PROJECT = re.compile(r"^[a-z](?:[a-z0-9-]{0,12}[a-z0-9])?$")
+_COMMIT = re.compile(r"^[0-9a-f]{40}\Z")
+PROMOTED_ENVIRONMENT = "hom"
 
 
 class Declared(object):
     """The valid arguments: components sorted by name (empty path replaced by name)."""
 
     def __init__(self, components, workflows, ref, branch, deploy, deploy_components,
-                 region, project):
+                 region, project, promoted=None, promoted_components=()):
         self.components = components  # [(name, path, stack, version)], sorted by name
         self.workflows = workflows
         self.ref = ref
@@ -79,6 +93,8 @@ class Declared(object):
         self.deploy_components = deploy_components  # sorted
         self.region = region
         self.project = project
+        self.promoted = promoted  # None, or the commit promoted to hom
+        self.promoted_components = list(promoted_components)  # [(name, path)], sorted
 
     @property
     def marker(self):
@@ -87,9 +103,46 @@ class Declared(object):
         entries = ",".join(":".join(c) for c in self.components)
         if not self.deploy:
             return "# aleogr-ci 1 " + entries
-        return "# aleogr-ci 2 %s deploy=%s:%s project=%s branch=%s region=%s" % (
-            entries, self.deploy[0], "+".join(self.deploy_components), self.project,
-            self.branch, self.region)
+        marker = "# aleogr-ci %s %s deploy=%s:%s project=%s branch=%s region=%s" % (
+            "3" if self.promoted else "2", entries, self.deploy[0],
+            "+".join(self.deploy_components), self.project, self.branch, self.region)
+        if self.promoted:
+            marker += " promoted=%s %s=%s" % (
+                self.promoted, PROMOTED_ENVIRONMENT,
+                "+".join(":".join(c) for c in self.promoted_components))
+        return marker
+
+
+def _path_ok(path):
+    """The rule of a component's path: parts of a-z, 0-9, -, _ and . separated by /, none
+    starting with - or . nor ending with ."""
+    return all(_PATH_PART.match(p) and p not in (".", "..") for p in path.split("/"))
+
+
+def _promoted_components(value, deploy_components):
+    """(sorted [(name, path)], None) or (None, the sentence of the rule broken)."""
+    if value == "":
+        return None, "promotedComponents is not valid: it must name at least one component."
+    out = []
+    for entry in value.split(","):
+        if entry == "":
+            return None, "promotedComponents is not valid: it has an empty entry."
+        fields = entry.split(":")
+        if len(fields) != 2:
+            return None, ("promotedComponents is not valid: the entry %s is not "
+                          "<name>:<path>." % entry)
+        name, path = fields
+        if name not in deploy_components:
+            return None, UNKNOWN_PROMOTED_COMPONENT % name
+        if any(c[0] == name for c in out):
+            return None, "promotedComponents is not valid: it names %s twice." % name
+        path = path or name
+        if not _path_ok(path):
+            return None, ("promotedComponents is not valid: the path of %s must be parts of "
+                          "a-z, 0-9, -, _ and . separated by /, none starting with - or . nor "
+                          "ending with ." % name)
+        out.append((name, path))
+    return sorted(out, key=lambda c: c[0].encode("utf-8")), None
 
 
 def _components(value):
@@ -113,7 +166,7 @@ def _components(value):
         if any(c[0] == name for c in out):
             return None, "components is not valid: the name %s is given twice." % name
         path = path or name
-        if not all(_PATH_PART.match(p) and p not in (".", "..") for p in path.split("/")):
+        if not _path_ok(path):
             return None, ("components is not valid: the path of %s must be parts of a-z, "
                           "0-9, -, _ and . separated by /, none starting with - or . nor "
                           "ending with ." % name)
@@ -203,11 +256,27 @@ def validate(args):
             service = "%s-%s" % (args["project"], n)
             if not 6 <= len(service) <= 30 or n.endswith("-"):
                 return None, SERVICE_NAME % service
+    promoted, promoted_components = None, []
+    if "promoted" in args or "promotedComponents" in args:
+        if "promoted" not in args or "promotedComponents" not in args:
+            return None, PROMOTED_HALF
+        if not deploy:
+            return None, PROMOTED_WITHOUT_DEPLOY
+        if deploy[0] == PROMOTED_ENVIRONMENT:
+            return None, PROMOTED_WITH_HOM
+        promoted = args["promoted"]
+        if not _COMMIT.match(promoted):
+            return None, PROMOTED_NOT_A_COMMIT
+        promoted_components, problem = _promoted_components(args["promotedComponents"],
+                                                            deploy_components)
+        if problem:
+            return None, problem
     problem = G.mode_problem(args)
     if problem:
         return None, problem
     return Declared(components, workflows, ref, branch, deploy, deploy_components,
-                    args.get("region"), args.get("project")), None
+                    args.get("region"), args.get("project"), promoted,
+                    promoted_components), None
 
 
 def outputs(declared=None, local=None, in_repository=None, as_declared=None, ref=None,
@@ -224,6 +293,9 @@ def outputs(declared=None, local=None, in_repository=None, as_declared=None, ref
         "checks": ["ci"] if valid else [],
         "deploy": list(declared.deploy) if valid else [],
         "deployComponents": list(declared.deploy_components) if valid and declared.deploy
+        else [],
+        "promoted": declared.promoted if valid else None,
+        "promotedComponents": [":".join(c) for c in declared.promoted_components] if valid
         else [],
     }
 
@@ -281,7 +353,12 @@ def kept_commit(declared, content):
     or None when the head of the workflows repository's main must be read."""
     if declared.ref != "keep" or content is None:
         return None
-    if declared.deploy and not G.first_line(content).startswith("# aleogr-ci 2 "):
+    # A promotion's file passes the input ref, which only a commit that knows it accepts:
+    # the commit is kept only from a file of version 3, written over such a commit.
+    first = G.first_line(content)
+    if declared.promoted and not first.startswith("# aleogr-ci 3 "):
+        return None
+    if declared.deploy and not first.startswith(("# aleogr-ci 2 ", "# aleogr-ci 3 ")):
         return None
     base = r"^\s*uses: %s/\.github/workflows/" % re.escape(declared.workflows)
     stacks = "|".join(re.escape(s) for s in sorted(set(c[2] for c in declared.components)))
@@ -334,6 +411,8 @@ def ci_yml(declared, sha):
     ]
     for name, _, _, _ in comps:
         lines.append("      %s: ${{ steps.filter.outputs.%s }}" % (name, name))
+    if declared.promoted:
+        lines.append("      ci: ${{ steps.filter.outputs.ci }}")
     lines += [
         "    steps:",
         "      - uses: " + CHECKOUT_ACTION,
@@ -348,6 +427,12 @@ def ci_yml(declared, sha):
             "              - '%s/**'" % path,
             "              - '.github/workflows/ci.yml'",
         ]
+    if declared.promoted:
+        lines += [
+            "            ci:",
+            "              - '.github/workflows/ci.yml'",
+        ]
+    promoted_paths = dict(declared.promoted_components)
     for name, path, stack, version in comps:
         lines += [
             "",
@@ -382,6 +467,8 @@ def ci_yml(declared, sha):
                     "      service-account: ${{ secrets.GCP_CI_ACCOUNT }}",
                     "      image-path: ${{ secrets.GCP_IMAGE_PATH }}",
                 ]
+        if name in promoted_paths:
+            lines += _promoted_job(declared, name, promoted_paths[name], sha)
     names = ", ".join(c[0] for c in comps)
     results = " ".join("${{ needs.%s.result }}" % c[0] for c in comps)
     lines += [
@@ -407,6 +494,33 @@ def ci_yml(declared, sha):
     return "\n".join(lines) + "\n"
 
 
+def _promoted_job(declared, name, path, sha):
+    """The job that deploys the promoted commit of one component to hom: only on a push to
+    the default branch that changed ci.yml (merging a promotion), never waiting for the
+    component's check (the commit was checked and deployed in dev), at the component's
+    path at that commit, with hom's secrets."""
+    keys = ("project-id", "workload-identity-provider", "service-account", "image-path")
+    secrets = common.ci_secret_names(PROMOTED_ENVIRONMENT)
+    return [
+        "",
+        "  deploy-%s-%s:" % (name, PROMOTED_ENVIRONMENT),
+        "    needs: [changes]",
+        "    if: github.event_name == 'push' && github.ref == 'refs/heads/%s' && "
+        "needs.changes.outputs.ci == 'true'" % declared.branch,
+        "    permissions:",
+        "      contents: read",
+        "      id-token: write",
+        "    uses: %s/.github/workflows/deploy-cloud-run.yml@%s" % (declared.workflows, sha),
+        "    with:",
+        '      working-directory: "%s"' % path,
+        '      service: "%s-%s"' % (declared.project, name),
+        '      image-name: "%s"' % name,
+        '      region: "%s"' % declared.region,
+        '      ref: "%s"' % declared.promoted,
+        "    secrets:",
+    ] + ["      %s: ${{ secrets.%s }}" % pair for pair in zip(keys, secrets)]
+
+
 def verify_item(args):
     how = ("/aleogr-repo-github:github_ci-setup owner=%s name=%s components=%s workflows=%s"
            % (args["owner"], args["name"], args.get("components", ""),
@@ -415,6 +529,9 @@ def verify_item(args):
         how += (" deploy=%s deployComponents=%s project=%s region=%s"
                 % (args["deploy"], args["deployComponents"], args["project"],
                    args["region"]))
+    if args.get("promoted"):
+        how += (" promoted=%s promotedComponents=%s"
+                % (args["promoted"], args["promotedComponents"]))
     return G.pending_item("verify", how + " mode=plan")
 
 

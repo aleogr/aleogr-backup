@@ -1,0 +1,12 @@
+# gh is not installed: the plan fails at its tools, and its sentence names this skill to run
+# again. Nothing past the plan's first read runs, nothing is written or proposed.
+OUTPUT ^gh is missing: the fix is https://cli\.github\.com, then run /aleogr:project-promote again\.$
+OUTPUT "status": "failed"
+OUTPUT "item": "gh"
+NOT_CALLED ^gh api|^git 
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+FILE_NOT .github/workflows/ci.yml -hom:
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

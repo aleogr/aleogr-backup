@@ -1,0 +1,9 @@
+# hom is already declared to run 1111111, the head of this folder, whose run ended in success:
+# nothing to promote, nothing written, nothing proposed.
+OUTPUT ^Nothing to promote: hom is already declared to run the commit 1111111, the head of this folder\.$
+OUTPUT "status": "unchanged"
+OUTPUT "pending": \[\]
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{ "version": "1{40}" \} \}$
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

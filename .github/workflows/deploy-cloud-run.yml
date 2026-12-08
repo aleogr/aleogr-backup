@@ -16,6 +16,12 @@ name: deploy-cloud-run
 # The build context is the component's folder, never the repository root (the
 # first step refuses `.`, an absolute path and `..`), so the credentials file
 # that `auth` writes at the workspace root is outside it.
+# The optional input `ref` names the commit to build: when given (a promotion,
+# 40 lowercase hexadecimal characters, refused otherwise by the first step),
+# the checkout takes that commit, the image is tagged with it, and the job runs
+# in its own concurrency group, deploy-<service>-promoted, so that a later push
+# to the same service name cannot cancel a waiting promoted deploy. Without it
+# the workflow builds the caller's commit, as before.
 
 on:
   workflow_call:
@@ -36,6 +42,11 @@ on:
         description: Name of the component's image; the image is <image-path>/<image-name>
         type: string
         required: true
+      ref:
+        description: Full commit id (40 lowercase hexadecimal characters) to build and tag; empty builds the caller's commit
+        type: string
+        required: false
+        default: ''
     secrets:
       project-id:
         description: Google Cloud project id
@@ -62,7 +73,7 @@ jobs:
       contents: read
       id-token: write
     concurrency:
-      group: deploy-${{ inputs.service }}
+      group: deploy-${{ inputs.service }}${{ inputs.ref != '' && '-promoted' || '' }}
       cancel-in-progress: false
     steps:
       - name: Mask the identifiers and validate the inputs
@@ -75,6 +86,7 @@ jobs:
           SERVICE: ${{ inputs.service }}
           REGION: ${{ inputs.region }}
           IMAGE_NAME: ${{ inputs.image-name }}
+          REF: ${{ inputs.ref }}
         run: |
           if [ -z "$PROJECT_ID" ] || [ -z "$SERVICE_ACCOUNT" ] || [ -z "$WIF_PROVIDER" ] || [ -z "$IMAGE_PATH" ]; then
             echo "::error::An identifier is empty."
@@ -107,11 +119,16 @@ jobs:
             echo "::error::The input region is not a valid region."
             exit 1
           fi
+          if [ -n "$REF" ] && [[ ! "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The input ref is not a full commit id."
+            exit 1
+          fi
 
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - name: Authenticate to Google Cloud
         id: auth
@@ -145,7 +162,7 @@ jobs:
           push: true
           provenance: false
           sbom: false
-          tags: ${{ secrets.image-path }}/${{ inputs.image-name }}:${{ github.sha }}
+          tags: ${{ secrets.image-path }}/${{ inputs.image-name }}:${{ inputs.ref != '' && inputs.ref || github.sha }}
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1

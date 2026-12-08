@@ -1,0 +1,16 @@
+# hom has a version, aaaaaaa, that is not in this folder: the declaration at the promoted
+# commit cannot be read. The row ci needs attention, for the owner, with a pending item that
+# says why and what to do; nothing writes ci.yml (no promotion is passed, and the block says
+# so with null). The plan is pending, not failed: every other row is read.
+CALLED ^git show a{40}:\.aleogr/project\.json$
+OUTPUT ^\| ci \| needs attention: the promoted commit aaaaaaa cannot be read \| fix by hand \|$
+OUTPUT ^The commit aaaaaaa is not in this folder: bring that commit into this folder \(git fetch\), or fix the version of hom in the declaration, then run /aleogr:project-plan again\. The owner does this by hand: project-apply does not\.$
+OUTPUT "item": "ci", "reason": "manual", "how": "the commit aaaaaaa is not in this folder: bring that commit
+OUTPUT ^Version: aaaaaaa, the commit promoted to hom\.$
+OUTPUT "ciPromoted": null,$
+OUTPUT "ciPromotedComponents": null,$
+OUTPUT ^\| services hom \| as declared \| none \|$
+OUTPUT ^1 item has an action other than none: it is the owner's to do \(ci\), not project-apply's\.$
+OUTPUT "status": "pending"
+OUTPUT_NOT ci\.yml is generated
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

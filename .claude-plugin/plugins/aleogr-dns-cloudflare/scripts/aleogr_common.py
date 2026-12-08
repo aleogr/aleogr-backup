@@ -1726,6 +1726,9 @@ FILE_WRITES = {
     "project-declare": [r"\.aleogr/project\.json"],
     # The settings of Claude Code of a project, only when the folder has none.
     "project-apply": [r"\.claude/settings\.json"],
+    # A promotion to hom (stage 6.3b): it writes the declaration's version, and backs up
+    # (and restores) the declaration and ci.yml, which github_ci-setup writes for it.
+    "project-promote": [r"\.aleogr/project\.json", r"\.github/workflows/ci\.yml"],
     "go_setup": [GO_PATH_RE + r"/(?:go\.mod|go\.sum|main\.go|main_test\.go|db\.go|db_test\.go"
                  r"|Dockerfile)"],
 }

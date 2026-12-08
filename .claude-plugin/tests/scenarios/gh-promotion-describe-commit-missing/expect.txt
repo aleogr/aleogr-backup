@@ -1,0 +1,7 @@
+CALLED ^git show b{40}:\.aleogr/project\.json$
+CALLED ^git diff --name-only --no-renames b{40} HEAD$
+NOT_CALLED ^gh
+OUTPUT "status": "unchanged"
+OUTPUT "commit": \{ "sha": "b{40}", "components": null, "why": "the commit bbbbbbb is not in this folder", "changed": null \}
+OUTPUT ^The declaration at the commit bbbbbbb cannot be read: the commit bbbbbbb is not in this folder\.$
+OUTPUT_NOT ^Files changed

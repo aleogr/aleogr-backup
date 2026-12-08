@@ -1,0 +1,12 @@
+# api was declared after the promoted commit aaaaaaa, whose declaration has web alone: api has
+# its dev job and no job of hom until the next promotion. ci.yml is the version-3 file with
+# hom=web:web, and the row ci is as declared against it.
+CALLED ^git show a{40}:\.aleogr/project\.json$
+OUTPUT ^\| ci \| as declared \| none \|$
+OUTPUT "ciPromoted": "a{40}",$
+OUTPUT "ciPromotedComponents": \["web:web"\],$
+OUTPUT "ciDeployComponents": \["api", "web"\],$
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 .* deploy=dev:api\+web .* hom=web:web$
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

@@ -12,5 +12,6 @@ OUTPUT ^\| services hom \| missing: api, web \| create \|$
 OUTPUT "item": "services hom", "reason": "manual", "how": "the services were not all made as declared: run /aleogr:project-plan
 OUTPUT_NOT "item": "services", "reason"
 OUTPUT ^api: https://demo-api-123456789012\.us-central1\.run\.app$
-OUTPUT_NOT ^In hom:$
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
 OUTPUT_NOT PERMISSION_DENIED

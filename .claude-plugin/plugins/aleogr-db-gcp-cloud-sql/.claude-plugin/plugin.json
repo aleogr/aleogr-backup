@@ -1,6 +1,6 @@
 {
   "name": "aleogr-db-gcp-cloud-sql",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Cloud SQL family: the shared platform's PostgreSQL instance and its start and stop, the copies bucket of the shared project, the platform's database administrator (a service account with no key, the only way the tooling runs SQL, through the Data API: two fixed reads and five fixed writes, each write only once the administrator is judged ready in the same run), and a project's database on it, closed to the other projects of the instance, its users, their grants inside it (to connect and to create tables) and their connection roles, with no password, and the grants read inside it; and their removal, only what the tooling made: a component's two roles, its grants in the database and its database user, and a database no component uses any more, never removed before its copy is read back in the bucket, where it is kept 30 days.",
   "author": { "name": "aleogr" }
 }

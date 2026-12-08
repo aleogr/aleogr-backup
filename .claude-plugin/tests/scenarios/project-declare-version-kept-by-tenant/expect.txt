@@ -1,0 +1,6 @@
+# hom's version, written by project-promote, is kept: a tenant of hom is written before it.
+OUTPUT "status": "updated"
+OUTPUT these keys changed: environments\.hom\.tenants\.$
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{ "tenants": \["acme"\] \}, "hom": \{ "tenants": \["globex"\], "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \} \}$
+OUTPUT "changes": \["environments\.hom\.tenants"\]
+NOT_CALLED .

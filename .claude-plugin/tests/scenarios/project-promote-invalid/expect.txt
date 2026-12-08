@@ -1,0 +1,8 @@
+# The declaration is not valid (dev has a version, which only hom may hold): failed before the
+# plan, with no call at all and nothing written.
+OUTPUT ^The declaration \.aleogr/project\.json is not valid: 
+OUTPUT "status": "failed"
+OUTPUT "item": "declaration"
+NOT_CALLED .
+FILE .aleogr/project.json "dev": \{ "version": "a{40}" \}
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 

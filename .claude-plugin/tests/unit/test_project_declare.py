@@ -656,10 +656,10 @@ class TestHomRules(unittest.TestCase):
         d["environments"] = {"hom": {}, "dev": {}}
         self.bad(d, "environments must have dev before hom")
 
-    def test_version_is_refused(self):
+    def test_another_environment_key_is_refused(self):
         d = hom_decl()
-        d["environments"]["hom"]["version"] = "0123456789abcdef0123456789abcdef01234567"
-        self.bad(d, "environments.hom has the unknown key version")
+        d["environments"]["hom"]["image"] = "x"
+        self.bad(d, "environments.hom has the unknown key image")
 
     def test_another_environment_is_refused(self):
         d = hom_decl()
@@ -688,6 +688,131 @@ class TestHomRules(unittest.TestCase):
                          [["acme"], ["globex"]])
         self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, '
                       '"hom": { "tenants": ["globex"] } }\n', text)
+
+
+# ---------------------------------------------------------------------------
+# Stage 6.3b: the version of `hom`
+
+COMMIT = "a" * 40
+
+
+class TestHomVersion(unittest.TestCase):
+    """check_declaration and Declaration.version_of: `hom` may hold the commit it runs,
+    40 characters of 0-9 and a-f; `dev` may not."""
+
+    def bad(self, data, words):
+        with self.assertRaises(skill.PP.Invalid) as e:
+            skill.PP.check_declaration(data, "1.26")
+        self.assertEqual(str(e.exception), words)
+
+    def test_a_version_in_hom_is_valid(self):
+        for commit in (COMMIT, "0123456789abcdef0123456789abcdef01234567"):
+            with self.subTest(commit=commit):
+                d = hom_decl(["acme"], ["globex"])
+                d["environments"]["hom"]["version"] = commit
+                skill.PP.check_declaration(d, "1.26")
+                self.assertEqual(skill.PP.Declaration(d).version_of("hom"), commit)
+                self.assertIsNone(skill.PP.Declaration(d).version_of("dev"))
+        d = hom_decl()
+        d["environments"]["hom"] = {"version": COMMIT}
+        skill.PP.check_declaration(d, "1.26")
+
+    def test_a_version_in_dev_is_refused(self):
+        d = hom_decl()
+        d["environments"]["dev"]["version"] = COMMIT
+        self.bad(d, "environments.dev has the unknown key version")
+        d = decl([WEB], environments=True)
+        d["environments"]["dev"]["version"] = COMMIT
+        self.bad(d, "environments.dev has the unknown key version")
+
+    def test_a_version_not_a_full_commit_is_refused(self):
+        for value in ("a" * 39, "a" * 41, "A" * 40, "0123456789ABCDEF0123456789abcdef01234567",
+                      "g" * 40, "aaaaaaa", "", COMMIT + "\n", " " + COMMIT[1:], 1, None,
+                      True, [COMMIT]):
+            with self.subTest(value=value):
+                d = hom_decl()
+                d["environments"]["hom"]["version"] = value
+                self.bad(d, "environments.hom.version must be a full commit id of 40 "
+                            "characters of 0-9 and a-f")
+
+    def test_version_of_without_one(self):
+        self.assertIsNone(skill.PP.Declaration(hom_decl()).version_of("hom"))
+        self.assertIsNone(skill.PP.Declaration(decl([WEB], environments=True))
+                          .version_of("hom"))
+        self.assertIsNone(skill.PP.Declaration(decl([WEB])).version_of("hom"))
+
+    def test_the_canonical_order_is_tenants_then_version(self):
+        d = hom_decl(["acme"], ["globex"])
+        d["environments"]["hom"] = {"version": COMMIT, "tenants": ["globex"]}
+        c = skill.canonical(d)
+        self.assertEqual(list(c["environments"]["hom"]), ["tenants", "version"])
+        self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, "hom": { "tenants": '
+                      '["globex"], "version": "%s" } }\n' % COMMIT, skill.canonical_text(c))
+        d["environments"]["hom"] = {"version": COMMIT}
+        self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, "hom": { "version": '
+                      '"%s" } }\n' % COMMIT, skill.canonical_text(skill.canonical(d)))
+
+    def test_the_example_with_version_is_valid_and_canonical(self):
+        path = os.path.join(ROOT, "..", "..", "schemas", "examples", "with-version.json")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        data = json.loads(text)
+        skill.PP.check_declaration(data, "1.26")
+        self.assertEqual(skill.canonical_text(skill.canonical(data)), text)
+        self.assertEqual(skill.PP.Declaration(data).version_of("hom"), COMMIT)
+        self.assertIn('  "environments": { "dev": { "tenants": ["acme"] }, '
+                      '"hom": { "tenants": ["globex"], "version": "%s" } }\n' % COMMIT, text)
+
+    def test_a_changed_version_is_a_change(self):
+        d = hom_decl()
+        e = copy.deepcopy(d)
+        e["environments"]["hom"]["version"] = COMMIT
+        self.assertEqual(skill.changes(skill.canonical(d), skill.canonical(e)),
+                         ["environments.hom.version"])
+        self.assertEqual(skill.changes(skill.canonical(e), skill.canonical(e)), [])
+
+
+class TestHomVersionKept(Folder):
+    """project-declare has no argument for the version and keeps it, whatever it writes."""
+
+    def put_version(self, hom=None):
+        d = hom_decl(["acme"], hom)
+        d["environments"]["hom"]["version"] = COMMIT
+        return self.put(skill.canonical_text(skill.canonical(d)))
+
+    def hom(self):
+        return json.loads(self.content())["environments"]["hom"]
+
+    def test_kept_by_a_tenant_of_hom(self):
+        self.put_version()
+        r, _ = self.run_skill(environment="hom", tenant="globex")
+        self.assertEqual(r.block["outputs"]["changes"], ["environments.hom.tenants"])
+        self.assertEqual(self.hom(), {"tenants": ["globex"], "version": COMMIT})
+        self.run_skill(environment="hom", tenant="globex", remove="yes")
+        self.assertEqual(self.hom(), {"version": COMMIT})
+
+    def test_kept_by_a_tenant_of_dev(self):
+        self.put_version(["globex"])
+        r, _ = self.run_skill(environment="dev", tenant="initech")
+        self.assertEqual(r.block["outputs"]["changes"], ["environments.dev.tenants"])
+        self.assertEqual(self.hom(), {"tenants": ["globex"], "version": COMMIT})
+
+    def test_kept_by_environment_hom(self):
+        text = self.put_version(["globex"])
+        r, ctx = self.run_skill(environment="hom")
+        self.assertEqual((r.status, ctx.files), ("unchanged", []))
+        self.assertEqual(self.content(), text)
+        r, _ = self.run_skill(environment="hom", cloudRoot="tst")
+        self.assertEqual(r.block["outputs"]["changes"], ["cloud.root"])
+        self.assertEqual(self.hom(), {"tenants": ["globex"], "version": COMMIT})
+
+    def test_kept_by_a_component(self):
+        self.put_version()
+        r, _ = self.run_skill(component="api", stack="go")
+        self.assertEqual(r.block["outputs"]["changes"], ["components.api"])
+        self.assertEqual(self.hom(), {"version": COMMIT})
+        self.run_skill(component="api", remove="yes")
+        self.assertEqual(self.hom(), {"version": COMMIT})
 
 
 class TestHom(Folder):

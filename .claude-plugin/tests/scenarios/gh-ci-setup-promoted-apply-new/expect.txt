@@ -1,0 +1,26 @@
+CALLED ^gh api repos/example-org/tooling/commits/main
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web project=demo branch=main region=us-central1 promoted=a{40} hom=api:services/api\+web:web$
+FILE .github/workflows/ci.yml ^  deploy-api-dev:$
+FILE .github/workflows/ci.yml ^  deploy-api-hom:$
+FILE .github/workflows/ci.yml ^  deploy-web-dev:$
+FILE .github/workflows/ci.yml ^  deploy-web-hom:$
+FILE .github/workflows/ci.yml ^      ref: "a{40}"$
+FILE .github/workflows/ci.yml ^    uses: example-org/tooling/\.github/workflows/deploy-cloud-run\.yml@2{40}$
+FILE_NOT .github/workflows/ci.yml @1{40}
+FILE .github/workflows/ci.yml ^      ci: \$\{\{ steps\.filter\.outputs\.ci \}\}$
+FILE .github/workflows/ci.yml ^            ci:$
+FILE .github/workflows/ci.yml ^    needs: \[changes\]$
+FILE .github/workflows/ci.yml ^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main' && needs\.changes\.outputs\.ci == 'true'$
+FILE .github/workflows/ci.yml ^      project-id: \$\{\{ secrets\.GCP_HOM_PROJECT_ID \}\}$
+FILE .github/workflows/ci.yml ^      workload-identity-provider: \$\{\{ secrets\.GCP_HOM_WIF_PROVIDER \}\}$
+FILE .github/workflows/ci.yml ^      service-account: \$\{\{ secrets\.GCP_HOM_CI_ACCOUNT \}\}$
+FILE .github/workflows/ci.yml ^      image-path: \$\{\{ secrets\.GCP_HOM_IMAGE_PATH \}\}$
+FILE .github/workflows/ci.yml ^    needs: \[changes, api, web\]$
+FILE_NOT .github/workflows/ci.yml pull_request_target|workflow_run|secrets: *inherit|paths:
+OUTPUT "status": "updated"
+OUTPUT "local": "differs"
+OUTPUT "ref": "2{40}"
+OUTPUT "promoted": "a{40}"
+OUTPUT "promotedComponents": \["api:services/api", "web:web"\]
+OUTPUT "repositoryAsDeclared": false
+NOT_CALLED ^git (add|commit|push|-c credential)

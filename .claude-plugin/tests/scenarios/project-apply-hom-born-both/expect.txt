@@ -15,7 +15,8 @@ OUTPUT ^\| environment hom \| missing \| create \|$
 OUTPUT ^\| ci secrets hom \| follows the environment \| none \|$
 OUTPUT "item": "services", "reason": "manual", "how": "the GCP project aleogr-dev-demo-[a-z0-9]{4} was created in this run: [^"]*only when that plan shows environment dev as exists"
 OUTPUT "item": "environment hom", "reason": "manual", "how": "the next run creates the GCP project of hom, whose id is permanent: read this plan, then run /aleogr:project-apply confirm=yes"
-OUTPUT_NOT ^In hom:
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
 OUTPUT "status": "updated"
 OUTPUT_NOT "item": "verify"
 NOT_CALLED ^run deploy|--method|^gh pr create|^git (switch|add|commit|-c credential)

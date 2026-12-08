@@ -6,5 +6,6 @@ NOT_CALLED ^(iam service-accounts create|run deploy|run services add-iam-policy-
 NOT_CALLED ^gh secret set|--method|^gh pr create|^git (switch|add|commit|-c credential)|^projects create
 OUTPUT "item": "services", "reason": "manual", "how": "the services were not all made as declared
 OUTPUT_NOT "item": "[^"]* hom", "reason"
-OUTPUT_NOT ^In hom:$
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
 OUTPUT_NOT PERMISSION_DENIED

@@ -1,0 +1,10 @@
+# The declaration at the promoted commit aaaaaaa had a component worker, no longer declared:
+# it has no service and is not in the deploy list, so it loses its job of hom. ci.yml is the
+# version-3 file with the jobs of hom of api and web only, and the row ci is as declared.
+CALLED ^git show a{40}:\.aleogr/project\.json$
+OUTPUT ^\| ci \| as declared \| none \|$
+OUTPUT "ciPromotedComponents": \["api:services/api", "web:web"\],$
+OUTPUT_NOT worker
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

@@ -4318,5 +4318,116 @@ class TestAConfirmationOfTheUnion(unittest.TestCase):
         self.assertIn(skill.CONFIRM_PUBLIC_NOT_EXACT % ("api,web", "web"), h.lines)
 
 
+
+# ---------------------------------------------------------------------------
+# Stage 6.3b: the promotion of hom in ci.yml, the database's notice of an environment
+# added, and the stop of a proposal
+
+PROMOTED = "a" * 40
+PROMOTED_DECL = dict(DECL, environments={"dev": {}, "hom": {"version": PROMOTED}})
+CREATED_PR = res("created", pullRequest={"number": 7, "url": "https://x/pull/7"})
+
+
+class TestPromotionInApply(unittest.TestCase):
+    def generate(self, decl, **outputs):
+        dev = env_rows("dev", ci=("differs", "generate"))
+        plan = FakePlan2(dev=dev, decl=decl, dev_out=dict(generate=True, **outputs),
+                         generate=True, **outputs)
+        h = Harness([plan, plan], {"github_ci-setup": res("updated"),
+                                   "github_pull-request-open": CREATED_PR}).run()
+        calls = h.called("github_ci-setup")
+        self.assertEqual(len(calls), 1)
+        return calls[0][1]
+
+    def test_the_ci_file_is_generated_with_the_plans_own_arguments(self):
+        a = self.generate(PROMOTED_DECL, ciPromoted=PROMOTED,
+                          ciPromotedComponents=["web:web"])
+        self.assertEqual(a, PP.ci_args(PP.Declaration(PROMOTED_DECL), VALUES["workflows"],
+                                       "main", ["web"], (PROMOTED, ["web:web"]), "apply"))
+        self.assertEqual((a["promoted"], a["promotedComponents"]), (PROMOTED, "web:web"))
+        self.assertNotIn("ref", a)  # the skill's default: keep
+
+    def test_no_promotion_passes_none(self):
+        for outputs in ({}, {"ciPromoted": None, "ciPromotedComponents": []},
+                        {"ciPromoted": None, "ciPromotedComponents": None}):
+            a = self.generate(DECL2, **outputs)
+            self.assertEqual(a, PP.ci_args(PP.Declaration(DECL2), VALUES["workflows"], "main",
+                                           ["web"], None, "apply"), outputs)
+            self.assertNotIn("promoted", a)
+
+    def test_an_environment_added_warns_of_the_database_too(self):
+        # Finding (a): web already has the database in the repository's copy, which
+        # declares dev alone; the folder adds hom, which makes one more database.
+        def proposed(repository_environments):
+            plan = FakePlan(rows=rows(declaration=("changed here", "propose"),
+                                      database=("not checked until the change is merged",
+                                                "none")),
+                            decl=DECL2, repositoryEnvironments=repository_environments,
+                            repositoryDatabaseComponents=["web"],
+                            changed=[".aleogr/project.json"])
+            return Harness([plan], {"github_pull-request-open": CREATED_PR}).run()
+        h = proposed(["dev"])
+        self.assertEqual(h.called("github_pull-request-open")[0][1]["note"],
+                         "%s %s" % (skill.PROPOSAL_WARNING, skill.DATABASE_WARNING))
+        self.assertTrue(h.apply.adds_database())
+        h = proposed(["dev", "hom"])
+        self.assertNotIn("note", h.called("github_pull-request-open")[0][1])
+        self.assertFalse(h.apply.adds_database())
+
+    def test_what_project_promote_imports_exists(self):
+        for name in ("proposal_stop", "pull_request_note", "first_sentence"):
+            self.assertTrue(callable(getattr(skill, name)), name)
+        self.assertEqual(skill.PR_HOW, "merge %s, then run /aleogr:project-apply confirm=yes")
+
+
+class TestProposalStop(unittest.TestCase):
+    """The stop of a proposal, a module function (stage 6.3b): its text is the one
+    Apply.proposal_ending said."""
+
+    PUSHED = ("The branch aleogr/change-abc123 could not be pushed: x; nothing reached "
+              "GitHub, and the commit is kept in the local branch aleogr/change-abc123.")
+
+    def test_a_local_branch(self):
+        r = res("failed", answer=[self.PUSHED])
+        cause = self.PUSHED
+        st, items, sentences, changed = skill.proposal_stop(r, [skill.LOCAL_CI])
+        self.assertEqual((st, changed), ("updated", True))
+        self.assertEqual(items, [skill.item("declaration", skill.BRANCH_HOW % (
+            skill.as_how(cause), "aleogr/change-abc123", skill.BRANCH_NEXT))])
+        self.assertEqual(sentences, [cause, skill.FILES_IN_BRANCH % "aleogr/change-abc123"])
+        st, items, sentences, changed = skill.proposal_stop(r, [])
+        self.assertEqual(items, [skill.item("declaration", skill.BRANCH_ONLY_HOW % (
+            skill.as_how(cause), "aleogr/change-abc123", skill.BRANCH_NEXT))])
+        self.assertEqual(sentences, [cause])
+
+    def test_the_other_endings(self):
+        updated = res("updated", answer=["The branch is on GitHub."])
+        self.assertEqual(skill.proposal_stop(updated, []), (
+            "updated", [skill.item("declaration", "The branch is on GitHub")],
+            ["The branch is on GitHub."], True))
+        failed = res("failed", answer=["GitHub refused it.", "More.", "And more."])
+        self.assertEqual(skill.proposal_stop(failed, [".aleogr/project.json"]), (
+            "updated", [skill.item("declaration", skill.FILES_KEPT_HOW % "GitHub refused it")],
+            ["GitHub refused it.", skill.FILES_KEPT % ".aleogr/project.json"], False))
+        self.assertEqual(skill.proposal_stop(failed, []), (
+            "failed", [skill.item("declaration", "GitHub refused it")],
+            ["GitHub refused it.", "More."], False))
+        same = res("unchanged", answer=["Nothing to propose."])
+        self.assertEqual(skill.proposal_stop(same, []), (
+            "failed", [skill.item("declaration", skill.VERIFY_HOW)],
+            ["Nothing to propose."], False))
+
+    def test_proposal_ending_says_it(self):
+        plan = FakePlan(rows=rows(declaration=("changed here", "propose")),
+                        changed=[".aleogr/project.json"])
+        r = res("failed", answer=[self.PUSHED])
+        h = Harness([plan], {"github_pull-request-open": r}).run()
+        st, items, sentences, _changed = skill.proposal_stop(r, [])
+        self.assertEqual(h.block["status"], st)
+        self.assertEqual(h.block["pending"][0], items[0])
+        for sentence in sentences:
+            self.assertIn(sentence, h.lines)
+
+
 if __name__ == "__main__":
     unittest.main()

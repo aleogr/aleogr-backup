@@ -1,0 +1,15 @@
+# hom runs aaaaaaa, but ci.yml in this folder (and in the repository) is still the version-2
+# file, without the jobs of hom: the row ci differs. The run of the head 1111111 ended in
+# success, but a promotion is made over the file the declaration gives: project-apply first.
+# Nothing is written or proposed.
+CALLED ^gh api repos/example-org/demo/actions/workflows/ci\.yml/runs
+OUTPUT ^The file ci\.yml is not as declared \(differs\): a promotion is made over the file the declaration gives\. Nothing was changed\.$
+OUTPUT ^run /aleogr:project-apply confirm=yes first, then /aleogr:project-promote$
+OUTPUT "status": "pending"
+OUTPUT "item": "ci"
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{ "version": "a{40}" \} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+FILE_NOT .github/workflows/ci.yml -hom:
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

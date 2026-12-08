@@ -1,0 +1,18 @@
+# dev and hom are both declared, hom with no version: hom's services exist and still run the
+# placeholder image. Under `In hom:`, first the version line (not promoted yet), then the line
+# of the placeholder, which names the promotion and not the merge of the deploy jobs. No
+# promotion is read (no git show, no git diff), ci.yml stays version 2 as declared, and the
+# block of hom says its version is null; the top-level block has no ciPromoted.
+OUTPUT ^\| ci \| as declared \| none \|$
+OUTPUT ^\| services hom \| waiting for the first deploy: api, web \| none \|$
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
+OUTPUT ^The services of api, web still run the placeholder image until a version is promoted to hom: /aleogr:project-promote proposes one\.$
+OUTPUT_NOT merge the pull request that carries the deploy jobs
+OUTPUT_NOT ^In dev:
+OUTPUT "environments": \{ "hom": \{ "environment": \{ "name": "hom", "projectId": "aleogr-hom-demo-ab12" \}, "version": null,
+OUTPUT_NOT ciPromoted
+OUTPUT ^nothing to do$
+OUTPUT "status": "unchanged"
+NOT_CALLED ^git (show|diff)
+NOT_CALLED --method|^gh pr create|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|update-oidc|set-cleanup-policies|services enable

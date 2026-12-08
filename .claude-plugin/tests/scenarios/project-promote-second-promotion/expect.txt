@@ -1,0 +1,23 @@
+# hom runs aaaaaaa and ci.yml is the version-3 file of that promotion; the head 1111111 changed
+# services/api/main.go since, and its run of ci.yml ended in success. The second promotion
+# reads the declaration at aaaaaaa (the plan's read and this skill's, with run=yes), writes the
+# new version and has github_ci-setup write the jobs of hom at 1111111 with each component's
+# path of today, the workflows pinned at their latest commit (ref=latest, not the commit the
+# version-3 file kept), and proposes the two files.
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{ "version": "1{40}" \} \}$
+FILE_NOT .aleogr/project.json a{40}
+FILE .github/workflows/ci.yml ^# aleogr-ci 3 api:services/api:go:1\.27,web:web:go:1\.27 deploy=dev:api\+web project=demo branch=main region=us-central1 promoted=1{40} hom=api:services/api\+web:web$
+FILE .github/workflows/ci.yml ^      ref: "1{40}"$
+FILE .github/workflows/ci.yml ^    uses: aleogr/aleogr/\.github/workflows/deploy-cloud-run\.yml@3{40}$
+FILE_NOT .github/workflows/ci.yml a{40}
+COUNT 2 ^git diff --name-only --no-renames a{40} HEAD$
+CALLED ^gh api repos/example-org/demo/actions/workflows/ci\.yml/runs\?branch=main&event=push&per_page=1$
+CALLED ^gh api repos/aleogr/aleogr/commits/main$
+CALLED ^git add -- \.aleogr/project\.json \.github/workflows/ci\.yml$
+CALLED ^gh pr create --repo example-org/demo --base main --head aleogr/change-[a-z0-9]{6} --title Promote 1111111 to hom 
+NOT_CALLED ^gh pr merge|^gh api .*--method|^gh workflow|^gh run
+OUTPUT ^github_ci-setup: updated$
+OUTPUT ^github_pull-request-open: created$
+OUTPUT ^This pull request promotes the commit 1111111 \(1{40}\) to hom, for api and web\.$
+OUTPUT "status": "updated"
+OUTPUT "item": "pull request #7 is open"

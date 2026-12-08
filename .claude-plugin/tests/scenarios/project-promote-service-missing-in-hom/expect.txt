@@ -1,0 +1,12 @@
+# hom is made but none of its services exists yet, while both components have a deploy job of
+# dev: a promotion deploys only to services that exist, so project-apply first. Nothing is
+# written or proposed.
+OUTPUT ^The environment hom has no service of api and web, or it could not be read: a promotion deploys only to services that exist\. Nothing was changed\.$
+OUTPUT ^run /aleogr:project-apply confirm=yes first, then /aleogr:project-promote$
+OUTPUT "status": "pending"
+OUTPUT "item": "services hom"
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_

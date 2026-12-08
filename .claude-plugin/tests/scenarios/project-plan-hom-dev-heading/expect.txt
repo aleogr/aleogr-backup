@@ -1,0 +1,16 @@
+# dev and hom both have lines under the table: in dev the services still run the placeholder
+# and a CI secret of dev is missing; in hom the services still run the placeholder and no
+# version is promoted. With two environments, dev's lines are under `In dev:` and hom's under
+# `In hom:`, each sentence under its own environment: dev's placeholder line names the merge of
+# the deploy jobs, hom's the promotion. (The order of the lines is pinned by the unit tests.)
+OUTPUT ^\| ci secrets \| missing: GCP_IMAGE_PATH \| set \|$
+OUTPUT ^\| services hom \| waiting for the first deploy: api, web \| none \|$
+OUTPUT ^In dev:$
+OUTPUT ^The services of api, web still run the placeholder image until CI deploys them: merge the pull request that carries the deploy jobs, or, once it is merged, merge a change to the component \(re-running an older run deploys nothing new\)\.$
+OUTPUT ^The CI secrets are compared by name only: a secret's value cannot be read back\.$
+OUTPUT ^In hom:$
+OUTPUT ^Version: not promoted yet; /aleogr:project-promote proposes one\.$
+OUTPUT ^The services of api, web still run the placeholder image until a version is promoted to hom: /aleogr:project-promote proposes one\.$
+OUTPUT ^1 item has an action other than none: project-apply makes it\.$
+OUTPUT "status": "would-update"
+NOT_CALLED --method|^gh pr create|^gh (variable|secret) set|^git (switch|add|commit|-c credential)|create|add-iam-policy-binding|set-iam-policy|update-oidc|set-cleanup-policies|services enable

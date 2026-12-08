@@ -1,0 +1,14 @@
+# The repository's head is a newer commit and the folder is behind it: a promotion is made only
+# from the head, so it refuses before reading the run of ci.yml, and nothing is written. The
+# folder is not updated by this skill.
+OUTPUT ^This folder is not the head of the default branch with no change of its own \(this folder is behind\): a promotion is made only from that head\. Nothing was changed\.$
+OUTPUT ^update this folder with /aleogr:project-apply confirm=yes, then run /aleogr:project-promote$
+OUTPUT "status": "pending"
+OUTPUT "item": "declaration"
+NOT_CALLED actions/workflows/ci\.yml/runs|^git (pull|fetch)
+FILE .aleogr/project.json ^  "environments": \{ "dev": \{\}, "hom": \{\} \}$
+FILE .github/workflows/ci.yml ^# aleogr-ci 2 
+FILE_NOT .github/workflows/ci.yml -hom:
+NOT_CALLED ^gh pr create|^git (switch|add|commit|config|-c credential)|^gh api repos/aleogr/aleogr/commits
+NOT_CALLED ^(run|projects|iam|artifacts|services|sql|beta) .* ?(create|deploy|update|add-iam-policy-binding|enable|delete)( |$)
+OUTPUT_NOT ^github_
